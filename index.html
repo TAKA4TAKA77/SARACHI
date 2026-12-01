@@ -81,7 +81,7 @@
 <body>
   <div id="ui-overlay">
     <button id="vr-button" disabled>VR CHECKING...</button>
-    <div id="hint">ドラッグで見回す ／ クリックで開始・パンチ（VRではトリガーで開始）</div>
+    <div id="hint">ドラッグで見回す ／ クリックで開始・パンチ ／ ゲージMAX時に長押しで巨神兵ビーム（VRはトリガー）</div>
   </div>
 
   <script type="module">
@@ -113,8 +113,20 @@
     const SLEEP_ANG_SQ = 0.025;
 
     // Particle pool caps
-    const MAX_RUBBLE = 280;
-    const MAX_SPARKS = 260;
+    const MAX_RUBBLE = 420;
+    const MAX_SPARKS = 450;
+
+    // Giant God Warrior Beam configuration
+    const BEAM_GAUGE_PER_BLOCK = 5;     // +5% per broken block (20 blocks = 100%)
+    const BEAM_DURATION = 2.5;          // 100 -> 0% in ~2.5s
+    const BEAM_DRAIN_RATE = 100 / BEAM_DURATION;
+    const BEAM_CHARGE_TIME = 0.3;       // 0.3s narrow convergence laser before 5x expansion
+    const BEAM_LENGTH = 3.2;            // ~3m to pierce the entire miniature city
+    const BEAM_CORE_NARROW_R = 0.008;
+    const BEAM_OUTER_NARROW_R = 0.016;
+    const BEAM_EXPAND_MULT = 5.0;       // Expands to 5x radius after 0.3s
+    const BEAM_REDHOT_DELAY = 0.15;     // 0.15s red-hot glow before detonation
+    const BEAM_RING_COUNT = 8;          // Looping light rings along beam
 
     // =========================================================================
     // Scene, Camera, Renderer
@@ -390,6 +402,45 @@
       return tex;
     }
 
+    function createBeamEnergyTexture() {
+      const w = 128;
+      const h = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+
+      const grad = ctx.createLinearGradient(0, 0, w, 0);
+      grad.addColorStop(0.0, '#7a1eff');
+      grad.addColorStop(0.25, '#d82cff');
+      grad.addColorStop(0.5, '#ff4ae6');
+      grad.addColorStop(0.75, '#b624ff');
+      grad.addColorStop(1.0, '#7a1eff');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Longitudinal plasma streaks for surging energy look
+      for (let i = 0; i < 42; i++) {
+        const x = Math.random() * w;
+        const y = Math.random() * h;
+        const sw = 2 + Math.random() * 5;
+        const sh = 24 + Math.random() * 68;
+        ctx.fillStyle = Math.random() < 0.45
+          ? 'rgba(255, 220, 255, 0.42)'
+          : 'rgba(180, 40, 255, 0.38)';
+        ctx.fillRect(x, y, sw, sh);
+        if (y + sh > h) {
+          ctx.fillRect(x, y - h, sw, sh);
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
     // =========================================================================
     // Diorama Pedestal
     // =========================================================================
@@ -439,6 +490,8 @@
         this.noiseBuffer = null;
         this.lastCrashTime = 0;
         this.lastBounceTime = 0;
+        this.lastBeamExpTime = 0;
+        this.beamNodes = null;
       }
 
       unlock() {
@@ -586,6 +639,213 @@
           osc.stop(now + 1.5);
         });
       }
+
+      playBeamReady() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        [587.33, 880, 1174.66].forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.055);
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.001, now + idx * 0.055);
+          gain.gain.linearRampToValueAtTime(0.14, now + idx * 0.055 + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.22);
+          osc.connect(gain);
+          gain.connect(this.master);
+          osc.start(now + idx * 0.055);
+          osc.stop(now + idx * 0.055 + 0.24);
+        });
+      }
+
+      startBeamSound() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        if (this.beamNodes) this.stopBeamSound();
+
+        const now = this.ctx.currentTime;
+        const chargeEnd = now + BEAM_CHARGE_TIME;
+
+        // Shared master bus for the entire beam (charge + boom + roar) so stopBeamSound() silences all cleanly
+        const beamBus = this.ctx.createGain();
+        beamBus.gain.setValueAtTime(1.0, now);
+        beamBus.connect(this.master);
+
+        // 1. Initial convergence / charge sweep (0 -> 0.3s) + expansion punch
+        const chargeOsc = this.ctx.createOscillator();
+        chargeOsc.type = 'sawtooth';
+        chargeOsc.frequency.setValueAtTime(190, now);
+        chargeOsc.frequency.exponentialRampToValueAtTime(1080, chargeEnd - 0.015);
+        chargeOsc.frequency.exponentialRampToValueAtTime(120, chargeEnd + 0.14);
+
+        const chargeFilter = this.ctx.createBiquadFilter();
+        chargeFilter.type = 'bandpass';
+        chargeFilter.frequency.setValueAtTime(420, now);
+        chargeFilter.frequency.exponentialRampToValueAtTime(2200, chargeEnd);
+        chargeFilter.Q.value = 3.0;
+
+        const chargeGain = this.ctx.createGain();
+        chargeGain.gain.setValueAtTime(0.001, now);
+        chargeGain.gain.linearRampToValueAtTime(0.24, chargeEnd - 0.02);
+        chargeGain.gain.exponentialRampToValueAtTime(0.001, chargeEnd + 0.18);
+
+        chargeOsc.connect(chargeFilter);
+        chargeFilter.connect(chargeGain);
+        chargeGain.connect(beamBus);
+        chargeOsc.start(now);
+        chargeOsc.stop(chargeEnd + 0.2);
+
+        // Expansion sub-boom at t = 0.3s
+        const boomOsc = this.ctx.createOscillator();
+        boomOsc.type = 'triangle';
+        boomOsc.frequency.setValueAtTime(110, chargeEnd);
+        boomOsc.frequency.exponentialRampToValueAtTime(28, chargeEnd + 0.32);
+        const boomGain = this.ctx.createGain();
+        boomGain.gain.setValueAtTime(0.0001, now);
+        boomGain.gain.setValueAtTime(0.001, chargeEnd - 0.005);
+        boomGain.gain.linearRampToValueAtTime(0.55, chargeEnd + 0.015);
+        boomGain.gain.exponentialRampToValueAtTime(0.001, chargeEnd + 0.36);
+        boomOsc.connect(boomGain);
+        boomGain.connect(beamBus);
+        boomOsc.start(chargeEnd - 0.005);
+        boomOsc.stop(chargeEnd + 0.4);
+
+        // 2. Sustained Beam Roar (low-pass noise + detuned growling sawtooths + LFO throb)
+        const beamMasterGain = this.ctx.createGain();
+        beamMasterGain.gain.setValueAtTime(0.001, now);
+        beamMasterGain.gain.linearRampToValueAtTime(0.20, now + 0.06);
+        beamMasterGain.gain.setValueAtTime(0.22, chargeEnd - 0.01);
+        beamMasterGain.gain.linearRampToValueAtTime(0.56, chargeEnd + 0.05);
+        beamMasterGain.connect(beamBus);
+
+        // Roaring noise loop
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        noise.loop = true;
+
+        const noiseFilter = this.ctx.createBiquadFilter();
+        noiseFilter.type = 'lowpass';
+        noiseFilter.frequency.setValueAtTime(360, now);
+        noiseFilter.frequency.setValueAtTime(420, chargeEnd - 0.01);
+        noiseFilter.frequency.linearRampToValueAtTime(1150, chargeEnd + 0.06);
+        noiseFilter.Q.value = 1.4;
+
+        const noiseGain = this.ctx.createGain();
+        noiseGain.gain.value = 0.55;
+        noise.connect(noiseFilter);
+        noiseFilter.connect(noiseGain);
+        noiseGain.connect(beamMasterGain);
+        noise.start(now);
+
+        // Growling detuned sawtooth oscillators
+        const saw1 = this.ctx.createOscillator();
+        saw1.type = 'sawtooth';
+        saw1.frequency.setValueAtTime(54, now);
+
+        const saw2 = this.ctx.createOscillator();
+        saw2.type = 'sawtooth';
+        saw2.frequency.setValueAtTime(57.2, now);
+
+        const saw3 = this.ctx.createOscillator();
+        saw3.type = 'sawtooth';
+        saw3.frequency.setValueAtTime(109.5, now);
+
+        const sawFilter = this.ctx.createBiquadFilter();
+        sawFilter.type = 'lowpass';
+        sawFilter.frequency.setValueAtTime(240, now);
+        sawFilter.frequency.setValueAtTime(260, chargeEnd - 0.01);
+        sawFilter.frequency.linearRampToValueAtTime(540, chargeEnd + 0.06);
+        sawFilter.Q.value = 3.2;
+
+        // LFO to modulate saw filter for tokusatsu beam growl / throb
+        const lfo = this.ctx.createOscillator();
+        lfo.type = 'sine';
+        lfo.frequency.value = 8.5;
+        const lfoGain = this.ctx.createGain();
+        lfoGain.gain.value = 140;
+        lfo.connect(lfoGain);
+        lfoGain.connect(sawFilter.frequency);
+        lfo.start(now);
+
+        const sawGain = this.ctx.createGain();
+        sawGain.gain.value = 0.34;
+        saw1.connect(sawFilter);
+        saw2.connect(sawFilter);
+        saw3.connect(sawFilter);
+        sawFilter.connect(sawGain);
+        sawGain.connect(beamMasterGain);
+
+        saw1.start(now);
+        saw2.start(now);
+        saw3.start(now);
+
+        this.beamNodes = {
+          beamBus,
+          sources: [noise, saw1, saw2, saw3, lfo, chargeOsc, boomOsc]
+        };
+      }
+
+      stopBeamSound() {
+        if (!this.beamNodes || !this.ctx) return;
+        const nodes = this.beamNodes;
+        this.beamNodes = null;
+
+        const now = this.ctx.currentTime;
+        try {
+          nodes.beamBus.gain.cancelScheduledValues(now);
+          nodes.beamBus.gain.setValueAtTime(Math.max(0.001, nodes.beamBus.gain.value), now);
+          nodes.beamBus.gain.exponentialRampToValueAtTime(0.0005, now + 0.12);
+        } catch (_) {}
+
+        setTimeout(() => {
+          nodes.sources.forEach((src) => {
+            try { src.stop(); } catch (_) {}
+            try { src.disconnect(); } catch (_) {}
+          });
+          try { nodes.beamBus.disconnect(); } catch (_) {}
+        }, 160);
+      }
+
+      playBeamExplosion() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        if (now - this.lastBeamExpTime < 0.065) return;
+        this.lastBeamExpTime = now;
+
+        // Fiery explosion noise burst
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(950 + Math.random() * 500, now);
+        filter.frequency.exponentialRampToValueAtTime(160, now + 0.32);
+        filter.Q.value = 0.7;
+
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.45, now + 0.008);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+
+        noise.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(this.master);
+        noise.start(now, Math.random() * 0.4, 0.38);
+
+        // Deep detonation punch
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(105 + Math.random() * 20, now);
+        osc.frequency.exponentialRampToValueAtTime(24, now + 0.32);
+
+        const oGain = this.ctx.createGain();
+        oGain.gain.setValueAtTime(0.001, now);
+        oGain.gain.linearRampToValueAtTime(0.50, now + 0.01);
+        oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+
+        osc.connect(oGain);
+        oGain.connect(this.master);
+        osc.start(now);
+        osc.stop(now + 0.38);
+      }
     }
 
     const sound = new SoundEngine();
@@ -598,7 +858,29 @@
     const roofTex = createRoofTexture();
 
     const sharedBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+
+    // Enable incandescent red-hot emissive glow & scorched dimming via InstancedMesh color (0 extra draw calls)
+    function enableRedHotShader(mat) {
+      mat.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          #ifdef USE_INSTANCING_COLOR
+            float redHeat = max(0.0, vColor.r - 1.0);
+            if (redHeat > 0.01) {
+              float h = min(1.0, redHeat);
+              totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(2.5, 0.16, 0.03), h)
+                + vec3(redHeat * 0.9, redHeat * 0.16, redHeat * 0.02);
+            } else if (vColor.r < 0.99) {
+              totalEmissiveRadiance *= vColor.r;
+            }
+          #endif`
+        );
+      };
+    }
+
     const roofMat = new THREE.MeshLambertMaterial({ map: roofTex });
+    enableRedHotShader(roofMat);
 
     const wallMatA = new THREE.MeshLambertMaterial({
       map: wallVariantA.map,
@@ -606,12 +888,15 @@
       emissiveMap: wallVariantA.emissiveMap,
       emissiveIntensity: 1.05
     });
+    enableRedHotShader(wallMatA);
+
     const wallMatB = new THREE.MeshLambertMaterial({
       map: wallVariantB.map,
       emissive: 0xffffff,
       emissiveMap: wallVariantB.emissiveMap,
       emissiveIntensity: 1.05
     });
+    enableRedHotShader(wallMatB);
 
     // Multi-material arrays: [+X, -X, +Y(roof), -Y(bottom), +Z, -Z]
     const bldgMaterialsA = [wallMatA, wallMatA, roofMat, roofMat, wallMatA, wallMatA];
@@ -691,6 +976,11 @@
             bounced: false,
             dominoDepth: 0,
             outOfBounds: false,
+            redHot: false,
+            redHotTimer: 0,
+            beamExploded: false,
+            charCool: 0,
+            redHotDir: new THREE.Vector3(),
             price
           };
           blocks.push(block);
@@ -708,12 +998,20 @@
     }
 
     // Create 2 InstancedMeshes for all building blocks (4 draw calls total!)
+    const WHITE_COLOR = new THREE.Color(1, 1, 1);
     const blockMeshes = [
       new THREE.InstancedMesh(sharedBoxGeo, bldgMaterialsA, variantCounts[0]),
       new THREE.InstancedMesh(sharedBoxGeo, bldgMaterialsB, variantCounts[1])
     ];
-    blockMeshes.forEach((m) => {
+    blockMeshes.forEach((m, idx) => {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      for (let i = 0; i < variantCounts[idx]; i++) {
+        m.setColorAt(i, WHITE_COLOR);
+      }
+      if (m.instanceColor) {
+        m.instanceColor.setUsage(THREE.DynamicDrawUsage);
+        m.instanceColor.needsUpdate = true;
+      }
       m.frustumCulled = false;
       scene.add(m);
     });
@@ -881,19 +1179,19 @@
     // =========================================================================
     const hudCanvas = document.createElement('canvas');
     hudCanvas.width = 1024;
-    hudCanvas.height = 420;
+    hudCanvas.height = 512;
     const hudCtx = hudCanvas.getContext('2d');
     const hudTex = new THREE.CanvasTexture(hudCanvas);
     hudTex.colorSpace = THREE.SRGBColorSpace;
 
-    const hudGeo = new THREE.PlaneGeometry(1.18, 0.484);
+    const hudGeo = new THREE.PlaneGeometry(1.18, 0.59);
     const hudMat = new THREE.MeshBasicMaterial({
       map: hudTex,
       transparent: true,
       depthWrite: false
     });
     const hudMesh = new THREE.Mesh(hudGeo, hudMat);
-    hudMesh.position.set(0, 1.58, TABLE_CENTER_Z - 0.68);
+    hudMesh.position.set(0, 1.62, TABLE_CENTER_Z - 0.68);
     hudMesh.rotation.x = 0.14;
     scene.add(hudMesh);
 
@@ -909,10 +1207,25 @@
     let timeLeft = GAME_DURATION;
     let totalDamage = 0;
     let brokenBlocksCount = 0;
+    let beamGauge = 0;       // 0..100%
+    let beamReadyPlayed = false;
     let hudPulse = 0;
     let resultElapsed = 0;
     let hudNeedsRedraw = true;
     let lastHudDrawTime = -1;
+
+    // Beam state (populated in Giant God Warrior Beam section below)
+    const beam = {
+      active: false,
+      sourceType: null, // 'vr' | 'desktop'
+      hand: null,
+      elapsed: 0,
+      origin: new THREE.Vector3(),
+      dir: new THREE.Vector3(0, 0, -1),
+      currentRadius: BEAM_OUTER_NARROW_R,
+      ringPhases: Array.from({ length: BEAM_RING_COUNT }, (_, i) => i / BEAM_RING_COUNT),
+      lastHapticTime: 0
+    };
 
     function drawRoundRect(ctx, x, y, w, h, r) {
       ctx.beginPath();
@@ -934,14 +1247,24 @@
       const H = hudCanvas.height;
       ctx.clearRect(0, 0, W, H);
 
+      const isBeamReady = gameState === 'PLAYING' && beamGauge >= 100 && !beam.active;
+      const isBeamFiring = gameState === 'PLAYING' && beam.active;
+
       // Sleek semi-transparent dark digital panel
       drawRoundRect(ctx, 16, 16, W - 32, H - 32, 26);
-      ctx.fillStyle = 'rgba(6, 10, 20, 0.76)';
+      ctx.fillStyle = 'rgba(6, 10, 20, 0.78)';
       ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = gameState === 'RESULT'
-        ? 'rgba(255, 200, 80, 0.85)'
-        : 'rgba(110, 175, 255, 0.42)';
+      ctx.lineWidth = isBeamReady || isBeamFiring ? 4 : 3;
+      if (gameState === 'RESULT') {
+        ctx.strokeStyle = 'rgba(255, 200, 80, 0.85)';
+      } else if (isBeamFiring) {
+        ctx.strokeStyle = 'rgba(255, 90, 245, 0.92)';
+      } else if (isBeamReady) {
+        const pulse = 0.55 + 0.45 * Math.sin(nowSec * 9.0);
+        ctx.strokeStyle = `rgba(255, 110, 235, ${pulse.toFixed(2)})`;
+      } else {
+        ctx.strokeStyle = 'rgba(110, 175, 255, 0.42)';
+      }
       ctx.stroke();
 
       ctx.textAlign = 'center';
@@ -949,65 +1272,71 @@
 
       if (gameState === 'TITLE') {
         ctx.fillStyle = '#ffd56a';
-        ctx.font = '900 108px "Segoe UI", system-ui, sans-serif';
+        ctx.font = '900 112px "Segoe UI", system-ui, sans-serif';
         ctx.shadowColor = 'rgba(255, 160, 40, 0.65)';
         ctx.shadowBlur = 24;
-        ctx.fillText('SARACHI', W * 0.5, 138);
+        ctx.fillText('SARACHI', W * 0.5, 150);
         ctx.shadowBlur = 0;
 
         ctx.fillStyle = '#9bb2d8';
-        ctx.font = '700 32px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('— 更地 —   KAIJU SWEEP VR', W * 0.5, 212);
+        ctx.font = '700 34px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('— 更地 —   KAIJU SWEEP VR', W * 0.5, 232);
 
         const blink = 0.6 + 0.4 * Math.sin(nowSec * 4.2);
         ctx.fillStyle = `rgba(255, 245, 210, ${blink.toFixed(2)})`;
-        ctx.font = '800 44px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('トリガーで開始', W * 0.5, 308);
+        ctx.font = '800 46px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('トリガーで開始', W * 0.5, 342);
 
-        ctx.fillStyle = 'rgba(160, 180, 215, 0.78)';
-        ctx.font = '500 22px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('両腕で街を薙ぎ払え！ 45秒タイムアタック', W * 0.5, 362);
+        ctx.fillStyle = 'rgba(175, 195, 230, 0.82)';
+        ctx.font = '500 23px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('両腕で街を薙ぎ払い、ゲージMAXで巨神兵ビーム！ 45秒タイムアタック', W * 0.5, 420);
       } else if (gameState === 'PLAYING') {
-        // Vertical divider
+        // Vertical divider in upper telemetry band
         ctx.strokeStyle = 'rgba(130, 165, 220, 0.28)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(350, 56);
-        ctx.lineTo(350, H - 56);
+        ctx.moveTo(350, 48);
+        ctx.lineTo(350, 336);
+        ctx.stroke();
+
+        // Horizontal divider above Beam Gauge bar
+        ctx.beginPath();
+        ctx.moveTo(46, 348);
+        ctx.lineTo(W - 46, 348);
         ctx.stroke();
 
         // Left column: Remaining Time
         ctx.fillStyle = '#8fa8d6';
         ctx.font = '700 28px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('残り時間', 184, 118);
+        ctx.fillText('残り時間', 184, 94);
 
         const urgent = timeLeft <= 10.0;
         const critical = timeLeft <= 5.0;
         ctx.fillStyle = critical ? '#ff4444' : (urgent ? '#ffaa33' : '#e8f3ff');
         ctx.shadowColor = critical ? 'rgba(255,40,40,0.75)' : 'rgba(120,190,255,0.4)';
         ctx.shadowBlur = 16;
-        ctx.font = '900 104px "Courier New", monospace';
-        ctx.fillText(timeLeft.toFixed(1), 184, 244);
+        ctx.font = '900 102px "Courier New", monospace';
+        ctx.fillText(timeLeft.toFixed(1), 184, 206);
         ctx.shadowBlur = 0;
 
         ctx.fillStyle = '#738bb8';
         ctx.font = '700 22px "Segoe UI", sans-serif';
-        ctx.fillText('SECONDS', 184, 326);
+        ctx.fillText('SECONDS', 184, 294);
 
         // Right column: Total Damage
         ctx.fillStyle = '#d4b46a';
-        ctx.font = '700 32px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('被害総額', 678, 114);
+        ctx.font = '700 30px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('被害総額', 678, 92);
 
         const dmgStr = formatDamage(totalDamage);
         const bounceScale = 1.0 + hudPulse * 0.12;
         ctx.save();
-        ctx.translate(678, 246);
+        ctx.translate(678, 206);
         ctx.scale(bounceScale, bounceScale);
         ctx.fillStyle = totalDamage >= 10000 ? '#ffef9e' : '#ffcf55';
         ctx.shadowColor = 'rgba(255, 165, 30, 0.75)';
         ctx.shadowBlur = 22 + hudPulse * 18;
-        ctx.font = `900 ${dmgStr.length > 7 ? 84 : 98}px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif`;
+        ctx.font = `900 ${dmgStr.length > 7 ? 84 : 96}px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif`;
         ctx.fillText(dmgStr, 0, 0);
         ctx.restore();
         ctx.shadowBlur = 0;
@@ -1015,31 +1344,128 @@
         const pct = Math.round((brokenBlocksCount / blocks.length) * 100);
         ctx.fillStyle = '#8da5ce';
         ctx.font = '600 24px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(`崩壊率 ${pct}%`, 678, 340);
+        ctx.fillText(`崩壊率 ${pct}%`, 678, 298);
+
+        // Bottom band: Giant God Warrior Beam Gauge
+        const barX = 56;
+        const barY = 414;
+        const barW = W - 112;
+        const barH = 48;
+        const gaugeFrac = Math.max(0, Math.min(1, beamGauge / 100));
+
+        // Gauge header row
+        ctx.textAlign = 'left';
+        ctx.fillStyle = isBeamReady || isBeamFiring ? '#ff99ff' : '#9ab4e2';
+        ctx.font = '800 24px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+        ctx.fillText('BEAM GAUGE（巨神兵ビーム）', barX, 384);
+
+        ctx.textAlign = 'right';
+        if (isBeamFiring) {
+          const flash = 0.75 + 0.25 * Math.sin(nowSec * 28.0);
+          ctx.fillStyle = `rgba(255, 235, 255, ${flash.toFixed(2)})`;
+          ctx.shadowColor = 'rgba(255, 60, 240, 0.95)';
+          ctx.shadowBlur = 18;
+          ctx.font = '900 28px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText(`⚡ FIRING!!  ${Math.ceil(beamGauge)}%`, barX + barW, 384);
+          ctx.shadowBlur = 0;
+        } else if (isBeamReady) {
+          const readyBlink = Math.sin(nowSec * 11.0) > -0.15;
+          ctx.fillStyle = readyBlink ? '#fff282' : '#ff66ee';
+          ctx.shadowColor = readyBlink ? 'rgba(255, 220, 80, 0.95)' : 'rgba(255, 50, 220, 0.95)';
+          ctx.shadowBlur = 20;
+          ctx.font = '900 29px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText('★ BEAM READY! トリガー長押しで発射 ★', barX + barW, 384);
+          ctx.shadowBlur = 0;
+        } else {
+          ctx.fillStyle = '#b4c9f0';
+          ctx.font = '800 26px "Courier New", monospace';
+          ctx.fillText(`${Math.floor(beamGauge)}%`, barX + barW, 384);
+        }
+
+        // Bar background track
+        drawRoundRect(ctx, barX, barY, barW, barH, 14);
+        ctx.fillStyle = 'rgba(12, 16, 30, 0.92)';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = isBeamReady || isBeamFiring
+          ? 'rgba(255, 120, 245, 0.9)'
+          : 'rgba(110, 150, 220, 0.45)';
+        ctx.stroke();
+
+        // Bar fill
+        if (gaugeFrac > 0.002) {
+          const innerPad = 5;
+          const fillW = Math.max(14, (barW - innerPad * 2) * gaugeFrac);
+          drawRoundRect(ctx, barX + innerPad, barY + innerPad, fillW, barH - innerPad * 2, 10);
+
+          const grad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
+          if (isBeamFiring) {
+            grad.addColorStop(0, '#9c27ff');
+            grad.addColorStop(0.55, '#ff3ee8');
+            grad.addColorStop(1, '#ffffff');
+            ctx.shadowColor = 'rgba(255, 60, 235, 0.9)';
+            ctx.shadowBlur = 20;
+          } else if (isBeamReady) {
+            const wave = 0.5 + 0.5 * Math.sin(nowSec * 10.0);
+            grad.addColorStop(0, wave > 0.5 ? '#ff24c8' : '#b224ff');
+            grad.addColorStop(0.5, wave > 0.5 ? '#ffdd55' : '#ff55ee');
+            grad.addColorStop(1, '#ffffff');
+            ctx.shadowColor = 'rgba(255, 90, 235, 0.95)';
+            ctx.shadowBlur = 22;
+          } else {
+            grad.addColorStop(0, '#2a6fff');
+            grad.addColorStop(0.65, '#7e48ff');
+            grad.addColorStop(1, '#c956ff');
+            ctx.shadowColor = 'rgba(130, 80, 255, 0.5)';
+            ctx.shadowBlur = 10;
+          }
+          ctx.fillStyle = grad;
+          ctx.fill();
+          ctx.shadowBlur = 0;
+        }
+
+        // Crisp 20% tick marks on top of the bar
+        ctx.strokeStyle = 'rgba(8, 12, 24, 0.55)';
+        ctx.lineWidth = 2;
+        for (let t = 1; t < 5; t++) {
+          const tx = barX + (barW * t) / 5;
+          ctx.beginPath();
+          ctx.moveTo(tx, barY + 4);
+          ctx.lineTo(tx, barY + barH - 4);
+          ctx.stroke();
+        }
+
+        // Centered bold "BEAM READY" flash inside full bar
+        ctx.textAlign = 'center';
+        if (isBeamReady && Math.sin(nowSec * 12.0) > -0.25) {
+          ctx.fillStyle = '#1b0524';
+          ctx.font = '900 28px "Segoe UI", sans-serif';
+          ctx.fillText('BEAM READY', barX + barW * 0.5, barY + barH * 0.5 + 1);
+        }
       } else {
         // RESULT state: quiet aftermath with giant final damage display
         ctx.fillStyle = '#9bb2d8';
-        ctx.font = '700 30px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('TIME UP  —  最終被害総額', W * 0.5, 86);
+        ctx.font = '700 32px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('TIME UP  —  最終被害総額', W * 0.5, 102);
 
         const dmgStr = formatDamage(totalDamage);
         ctx.fillStyle = '#ffe382';
         ctx.shadowColor = 'rgba(255, 175, 40, 0.85)';
         ctx.shadowBlur = 32;
-        ctx.font = `900 ${dmgStr.length > 7 ? 112 : 132}px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif`;
-        ctx.fillText(dmgStr, W * 0.5, 212);
+        ctx.font = `900 ${dmgStr.length > 7 ? 116 : 136}px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif`;
+        ctx.fillText(dmgStr, W * 0.5, 248);
         ctx.shadowBlur = 0;
 
         const pct = Math.round((brokenBlocksCount / blocks.length) * 100);
         ctx.fillStyle = '#b4c6e6';
-        ctx.font = '700 28px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(`更地達成率 ${pct}% （${brokenBlocksCount} / ${blocks.length} ブロック破壊）`, W * 0.5, 308);
+        ctx.font = '700 30px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText(`更地達成率 ${pct}% （${brokenBlocksCount} / ${blocks.length} ブロック破壊）`, W * 0.5, 362);
 
         if (resultElapsed >= RESULT_LOCKOUT) {
           const blink = 0.55 + 0.45 * Math.sin(nowSec * 4.0);
           ctx.fillStyle = `rgba(255, 240, 190, ${blink.toFixed(2)})`;
-          ctx.font = '700 30px "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText('トリガーで再挑戦', W * 0.5, 364);
+          ctx.font = '700 32px "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText('トリガーで再挑戦', W * 0.5, 434);
         }
       }
 
@@ -1083,6 +1509,7 @@
         mesh,
         inputSource: null,
         connected: false,
+        triggerHeld: false,
         prevPos: new THREE.Vector3(),
         currPos: new THREE.Vector3(),
         vel: new THREE.Vector3(),
@@ -1099,40 +1526,62 @@
       controller.addEventListener('disconnected', () => {
         hand.inputSource = null;
         hand.connected = false;
+        hand.triggerHeld = false;
         hand.mesh.visible = false;
         hand.hasPrev = false;
+        if (beam.active && beam.sourceType === 'vr' && beam.hand === hand) {
+          stopBeam();
+        }
       });
       controller.addEventListener('selectstart', () => {
         sound.unlock();
-        handleTriggerAction();
+        hand.triggerHeld = true;
+        if (gameState === 'PLAYING') {
+          if (!beam.active && beamGauge >= 100) {
+            startBeam('vr', hand);
+          }
+        } else {
+          handleTriggerAction();
+        }
+      });
+      controller.addEventListener('selectend', () => {
+        hand.triggerHeld = false;
+        if (beam.active && beam.sourceType === 'vr' && beam.hand === hand) {
+          stopBeam();
+        }
       });
 
       return hand;
     });
 
-    function triggerHaptics(hand, intensity) {
+    function pulseHandHaptics(hand, strength, duration, minGapMs = 42) {
       if (!hand || !hand.inputSource || !hand.inputSource.gamepad) return;
       const now = performance.now();
-      if (now - hand.lastHapticTime < 42) return;
+      if (now - hand.lastHapticTime < minGapMs) return;
       hand.lastHapticTime = now;
 
-      const strength = Math.min(1.0, Math.max(0.22, intensity));
-      const duration = Math.round(35 + strength * 75);
+      const clampedStrength = Math.min(1.0, Math.max(0.18, strength));
       const gp = hand.inputSource.gamepad;
 
       try {
         if (gp.hapticActuators && gp.hapticActuators.length > 0 && gp.hapticActuators[0].pulse) {
-          gp.hapticActuators[0].pulse(strength, duration);
+          gp.hapticActuators[0].pulse(clampedStrength, duration);
         } else if (gp.vibrationActuator && gp.vibrationActuator.playEffect) {
           gp.vibrationActuator.playEffect('dual-rumble', {
             duration,
-            strongMagnitude: strength,
-            weakMagnitude: strength * 0.6
+            strongMagnitude: clampedStrength,
+            weakMagnitude: clampedStrength * 0.65
           });
         }
       } catch (_) {
         // Ignore unsupported haptic implementations
       }
+    }
+
+    function triggerHaptics(hand, intensity) {
+      const strength = Math.min(1.0, Math.max(0.22, intensity));
+      const duration = Math.round(35 + strength * 75);
+      pulseHandHaptics(hand, strength, duration, 42);
     }
 
     // Desktop virtual fist (animated quick smash when clicking during gameplay)
@@ -1151,6 +1600,147 @@
     scene.add(desktopFist.mesh);
 
     // =========================================================================
+    // Giant God Warrior Beam Visuals (4 Draw Calls Total When Active)
+    // =========================================================================
+    const NEG_Z = new THREE.Vector3(0, 0, -1);
+    const beamGroup = new THREE.Group();
+    beamGroup.visible = false;
+    scene.add(beamGroup);
+
+    // 1. Inner pure white core cylinder (aligned along -Z from 0 to -BEAM_LENGTH)
+    const beamCoreGeo = new THREE.CylinderGeometry(1, 1, BEAM_LENGTH, 14, 1, false);
+    beamCoreGeo.rotateX(Math.PI * 0.5);
+    beamCoreGeo.translate(0, 0, -BEAM_LENGTH * 0.5);
+    const beamCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.98,
+      depthWrite: false
+    });
+    const beamCoreMesh = new THREE.Mesh(beamCoreGeo, beamCoreMat);
+    beamCoreMesh.frustumCulled = false;
+    beamGroup.add(beamCoreMesh);
+
+    // 2. Outer translucent purple-magenta cylinder with AdditiveBlending + plasma texture
+    const beamEnergyTex = createBeamEnergyTexture();
+    const beamOuterGeo = new THREE.CylinderGeometry(1, 1, BEAM_LENGTH, 16, 1, true);
+    beamOuterGeo.rotateX(Math.PI * 0.5);
+    beamOuterGeo.translate(0, 0, -BEAM_LENGTH * 0.5);
+    const beamOuterMat = new THREE.MeshBasicMaterial({
+      color: 0xe644ff,
+      map: beamEnergyTex,
+      transparent: true,
+      opacity: 0.58,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const beamOuterMesh = new THREE.Mesh(beamOuterGeo, beamOuterMat);
+    beamOuterMesh.frustumCulled = false;
+    beamGroup.add(beamOuterMesh);
+
+    // 3. Muzzle flare sphere at beam origin
+    const beamMuzzleGeo = new THREE.IcosahedronGeometry(1, 1);
+    const beamMuzzleMat = new THREE.MeshBasicMaterial({
+      color: 0xffaaff,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const beamMuzzleMesh = new THREE.Mesh(beamMuzzleGeo, beamMuzzleMat);
+    beamGroup.add(beamMuzzleMesh);
+
+    // 4. High-speed looping energy rings (single InstancedMesh = 1 draw call)
+    const beamRingGeo = new THREE.TorusGeometry(1, 0.14, 8, 20);
+    const beamRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const beamRingsMesh = new THREE.InstancedMesh(beamRingGeo, beamRingMat, BEAM_RING_COUNT);
+    beamRingsMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    beamRingsMesh.frustumCulled = false;
+    const ringPalette = [0xffffff, 0xff55ee, 0xbb33ff, 0xff88ff];
+    for (let i = 0; i < BEAM_RING_COUNT; i++) {
+      tmpColor.setHex(ringPalette[i % ringPalette.length]);
+      beamRingsMesh.setColorAt(i, tmpColor);
+    }
+    if (beamRingsMesh.instanceColor) beamRingsMesh.instanceColor.needsUpdate = true;
+    beamGroup.add(beamRingsMesh);
+
+    // Dynamic magenta glow light casting beam light onto surrounding dark skyscrapers
+    const beamLight = new THREE.PointLight(0xff33dd, 0, 2.6, 1.4);
+    beamLight.visible = false;
+    scene.add(beamLight);
+
+    // Scratch vectors for beam math
+    const beamTmpPos = new THREE.Vector3();
+    const beamTmpQuat = new THREE.Quaternion();
+    const beamTmpUp = new THREE.Vector3();
+    const beamTmpTarget = new THREE.Vector3();
+    const beamRingPos = new THREE.Vector3();
+    const beamRingScale = new THREE.Vector3();
+    const beamRingQuat = new THREE.Quaternion();
+    const beamRingMat4 = new THREE.Matrix4();
+    const redHotColor = new THREE.Color();
+
+    function startBeam(sourceType, handRef) {
+      if (beam.active || gameState !== 'PLAYING' || beamGauge < 100) return;
+      beam.active = true;
+      beam.sourceType = sourceType;
+      beam.hand = handRef;
+      beam.elapsed = 0;
+      beam.currentRadius = BEAM_OUTER_NARROW_R;
+      beamReadyPlayed = false;
+
+      // Cancel desktop swipe fist if active
+      desktopFist.active = false;
+      desktopFist.mesh.visible = false;
+
+      for (let i = 0; i < BEAM_RING_COUNT; i++) {
+        beam.ringPhases[i] = i / BEAM_RING_COUNT;
+      }
+
+      beamGroup.visible = true;
+      beamLight.visible = true;
+      sound.startBeamSound();
+      hudNeedsRedraw = true;
+    }
+
+    function stopBeam() {
+      if (!beam.active) return;
+      beam.active = false;
+      beam.sourceType = null;
+      beam.hand = null;
+      beamGroup.visible = false;
+      beamLight.visible = false;
+      beamLight.intensity = 0;
+      sound.stopBeamSound();
+      hudNeedsRedraw = true;
+    }
+
+    function registerBlockBroken(b, fromBeam = false) {
+      if (b.broken) return;
+      b.broken = true;
+      brokenBlocksCount++;
+      totalDamage += b.price;
+      hudPulse = 1.0;
+      hudNeedsRedraw = true;
+
+      if (gameState === 'PLAYING' && !beam.active && !fromBeam) {
+        const prevGauge = beamGauge;
+        beamGauge = Math.min(100, beamGauge + BEAM_GAUGE_PER_BLOCK);
+        if (prevGauge < 100 && beamGauge >= 100 && !beamReadyPlayed) {
+          beamReadyPlayed = true;
+          sound.playBeamReady();
+        }
+      }
+    }
+
+    // =========================================================================
     // Game Flow Control
     // =========================================================================
     const tmpMat = new THREE.Matrix4();
@@ -1166,6 +1756,18 @@
     function syncBlockMatrix(b) {
       if (b.outOfBounds) {
         tmpMat.makeScale(0, 0, 0);
+      } else if (b.redHot) {
+        // Subtle swelling & vibration while red-hot right before detonation
+        const heatRatio = Math.min(1, b.redHotTimer / BEAM_REDHOT_DELAY);
+        const swell = 1.03 + heatRatio * 0.08;
+        const jitter = 0.0028 * (0.5 + heatRatio);
+        tmpPos.set(
+          b.pos.x + (Math.random() - 0.5) * jitter,
+          b.pos.y + (Math.random() - 0.5) * jitter,
+          b.pos.z + (Math.random() - 0.5) * jitter
+        );
+        tmpScale.set(b.w * swell, b.h * swell, b.d * swell);
+        tmpMat.compose(tmpPos, b.quat, tmpScale);
       } else {
         tmpScale.set(b.w, b.h, b.d);
         tmpMat.compose(b.pos, b.quat, tmpScale);
@@ -1174,6 +1776,8 @@
     }
 
     function resetCity() {
+      stopBeam();
+
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i];
         b.pos.copy(b.initPos);
@@ -1185,14 +1789,25 @@
         b.bounced = false;
         b.dominoDepth = 0;
         b.outOfBounds = false;
+        b.redHot = false;
+        b.redHotTimer = 0;
+        b.beamExploded = false;
+        b.charCool = 0;
+        b.redHotDir.set(0, 0, 0);
         syncBlockMatrix(b);
+        blockMeshes[b.variant].setColorAt(b.instId, WHITE_COLOR);
       }
       blockMeshes[0].instanceMatrix.needsUpdate = true;
       blockMeshes[1].instanceMatrix.needsUpdate = true;
+      if (blockMeshes[0].instanceColor) blockMeshes[0].instanceColor.needsUpdate = true;
+      if (blockMeshes[1].instanceColor) blockMeshes[1].instanceColor.needsUpdate = true;
 
       clearParticles();
       totalDamage = 0;
       brokenBlocksCount = 0;
+      beamGauge = 0;
+      beamReadyPlayed = false;
+      fistTrimMat.color.setHex(0xff9933);
       timeLeft = GAME_DURATION;
       hudPulse = 0;
       resultElapsed = 0;
@@ -1410,11 +2025,7 @@
           const movedSq = b.pos.distanceToSquared(b.initPos);
           // yy is cos(tilt angle)
           if (movedSq > BREAK_DIST * BREAK_DIST || yy < 0.78 || b.outOfBounds) {
-            b.broken = true;
-            brokenBlocksCount++;
-            totalDamage += b.price;
-            hudPulse = 1.0;
-            hudNeedsRedraw = true;
+            registerBlockBroken(b, false);
           }
         }
 
@@ -1493,6 +2104,273 @@
 
       if (dirtyA) blockMeshes[0].instanceMatrix.needsUpdate = true;
       if (dirtyB) blockMeshes[1].instanceMatrix.needsUpdate = true;
+    }
+
+    // =========================================================================
+    // Giant God Warrior Beam Update & Red-Hot Delayed Detonation
+    // =========================================================================
+    function spawnIgnitionSparks(origin, dir) {
+      for (let i = 0; i < 4; i++) {
+        const p = sparkPool[sparkCursor];
+        sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
+        p.active = true;
+        p.pos.set(
+          origin.x + (Math.random() - 0.5) * 0.04,
+          origin.y + (Math.random() - 0.5) * 0.04,
+          origin.z + (Math.random() - 0.5) * 0.04
+        );
+        p.vel.set(
+          dir.x * 0.7 + (Math.random() - 0.5) * 1.1,
+          0.35 + Math.random() * 0.9,
+          dir.z * 0.7 + (Math.random() - 0.5) * 1.1
+        );
+        p.size = 0.008 + Math.random() * 0.008;
+        p.maxLife = 0.16 + Math.random() * 0.16;
+        p.life = p.maxLife;
+      }
+    }
+
+    function updateBeam(dt, nowSec) {
+      // Diegetic cue on kaiju fists when BEAM READY or firing
+      if (gameState === 'PLAYING' && (beam.active || beamGauge >= 100)) {
+        const pulse = 0.5 + 0.5 * Math.sin(nowSec * (beam.active ? 28 : 10));
+        fistTrimMat.color.setRGB(1.0, 0.25 + pulse * 0.65, 0.85 + pulse * 0.15);
+      } else {
+        fistTrimMat.color.setHex(0xff9933);
+      }
+
+      if (!beam.active) return;
+
+      if (gameState !== 'PLAYING') {
+        stopBeam();
+        return;
+      }
+      if (beam.sourceType === 'vr' && (!beam.hand || !beam.hand.connected || !beam.hand.triggerHeld)) {
+        stopBeam();
+        return;
+      }
+
+      // Drain gauge (~2.5s for 100 -> 0%)
+      beamGauge = Math.max(0, beamGauge - BEAM_DRAIN_RATE * dt);
+      if (beamGauge <= 0) {
+        beamGauge = 0;
+        stopBeam();
+        return;
+      }
+
+      beam.elapsed += dt;
+
+      // Compute beam origin & forward direction
+      if (beam.sourceType === 'vr') {
+        beam.hand.controller.getWorldPosition(beam.origin);
+        beam.hand.controller.getWorldQuaternion(beamTmpQuat);
+        beam.dir.copy(NEG_Z).applyQuaternion(beamTmpQuat).normalize();
+        // Start slightly at front of fist knuckles
+        beam.origin.addScaledVector(beam.dir, 0.055);
+      } else {
+        // Desktop preview: shoot from slightly below camera center through screen center
+        camera.getWorldPosition(beamTmpPos);
+        camera.getWorldDirection(beam.dir);
+        beamTmpUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+        beam.origin.copy(beamTmpPos).addScaledVector(beamTmpUp, -0.15).addScaledVector(beam.dir, 0.14);
+        beamTmpTarget.copy(beamTmpPos).addScaledVector(beam.dir, 1.05);
+        beam.dir.subVectors(beamTmpTarget, beam.origin).normalize();
+      }
+
+      // 0.3s narrow convergence laser -> rapid 5x expansion into giant beam
+      let expandFactor = 1.0;
+      if (beam.elapsed < BEAM_CHARGE_TIME) {
+        const p = beam.elapsed / BEAM_CHARGE_TIME;
+        expandFactor = 0.88 + 0.18 * Math.sin(p * Math.PI) + 0.12 * p;
+        beam.currentRadius = BEAM_OUTER_NARROW_R;
+      } else {
+        const post = beam.elapsed - BEAM_CHARGE_TIME;
+        const k = Math.min(1, post / 0.065);
+        const ease = 1 - Math.pow(1 - k, 3);
+        const overshoot = Math.sin(k * Math.PI) * 0.45;
+        expandFactor = 1.0 + (BEAM_EXPAND_MULT - 1.0) * ease + overshoot;
+        beam.currentRadius = BEAM_OUTER_NARROW_R * Math.min(BEAM_EXPAND_MULT, expandFactor);
+      }
+
+      // Position & orient beam meshes
+      beamGroup.position.copy(beam.origin);
+      beamGroup.quaternion.setFromUnitVectors(NEG_Z, beam.dir);
+
+      const coreR = BEAM_CORE_NARROW_R * expandFactor * (0.96 + 0.08 * Math.sin(nowSec * 92));
+      beamCoreMesh.scale.set(coreR, coreR, 1);
+
+      // Outer magenta-purple cylinder micro-vibrates every frame
+      const outerR = BEAM_OUTER_NARROW_R * expandFactor;
+      const vibX = 1.0 + (Math.random() - 0.5) * 0.18 + Math.sin(nowSec * 72) * 0.06;
+      const vibY = 1.0 + (Math.random() - 0.5) * 0.18 + Math.cos(nowSec * 83) * 0.06;
+      beamOuterMesh.scale.set(outerR * vibX, outerR * vibY, 1);
+      beamOuterMesh.rotation.z = nowSec * 9.5;
+      beamEnergyTex.offset.y = (beamEnergyTex.offset.y + dt * 4.8) % 1;
+      beamOuterMat.color.setHSL(0.81 + Math.sin(nowSec * 36) * 0.04, 1.0, 0.62);
+
+      // Muzzle flare
+      const muzzleR = outerR * (1.28 + (Math.random() - 0.5) * 0.34);
+      beamMuzzleMesh.scale.set(muzzleR, muzzleR, muzzleR);
+      beamMuzzleMesh.rotation.set(nowSec * 11, nowSec * 14, 0);
+
+      // High-speed looping energy rings from hand to tip
+      const ringSpeed = beam.elapsed < BEAM_CHARGE_TIME ? 0.95 : 2.15;
+      for (let i = 0; i < BEAM_RING_COUNT; i++) {
+        beam.ringPhases[i] = (beam.ringPhases[i] + dt * ringSpeed) % 1;
+        const phase = beam.ringPhases[i];
+        const z = -0.05 - phase * (BEAM_LENGTH - 0.12);
+        const r = outerR * (1.15 + phase * 0.52) * (0.92 + 0.16 * Math.sin(nowSec * 52 + i));
+        beamRingPos.set(0, 0, z);
+        beamRingQuat.setFromAxisAngle(NEG_Z, nowSec * 6.5 + i);
+        beamRingScale.set(r, r, r * 0.85);
+        beamRingMat4.compose(beamRingPos, beamRingQuat, beamRingScale);
+        beamRingsMesh.setMatrixAt(i, beamRingMat4);
+      }
+      beamRingsMesh.instanceMatrix.needsUpdate = true;
+
+      // Dynamic purple-magenta light illuminating surrounding diorama buildings
+      beamLight.position.copy(beam.origin).addScaledVector(beam.dir, 0.92);
+      beamLight.intensity = (beam.elapsed < BEAM_CHARGE_TIME ? 0.95 : 2.65) + (Math.random() - 0.5) * 0.5;
+
+      // Continuous strong haptics on firing VR hand
+      if (beam.sourceType === 'vr' && beam.hand) {
+        const hStr = beam.elapsed < BEAM_CHARGE_TIME
+          ? 0.45 + 0.42 * (beam.elapsed / BEAM_CHARGE_TIME)
+          : 0.86 + Math.random() * 0.14;
+        pulseHandHaptics(beam.hand, hStr, 65, 45);
+      }
+
+      // Cylinder collision test against ALL blocks (including sleeping ones)
+      let colDirtyA = false;
+      let colDirtyB = false;
+      let matDirtyA = false;
+      let matDirtyB = false;
+
+      const ox = beam.origin.x, oy = beam.origin.y, oz = beam.origin.z;
+      const dxDir = beam.dir.x, dyDir = beam.dir.y, dzDir = beam.dir.z;
+
+      for (let i = 0; i < blocks.length; i++) {
+        const b = blocks[i];
+        if (b.outOfBounds || b.redHot || b.beamExploded) continue;
+
+        const rx = b.pos.x - ox;
+        const ry = b.pos.y - oy;
+        const rz = b.pos.z - oz;
+        const proj = rx * dxDir + ry * dyDir + rz * dzDir;
+        if (proj < -b.radius || proj > BEAM_LENGTH + b.radius) continue;
+
+        const clamped = proj < 0 ? 0 : (proj > BEAM_LENGTH ? BEAM_LENGTH : proj);
+        const cx = ox + dxDir * clamped;
+        const cy = oy + dyDir * clamped;
+        const cz = oz + dzDir * clamped;
+        const dx = b.pos.x - cx;
+        const dy = b.pos.y - cy;
+        const dz = b.pos.z - cz;
+        const hitR = beam.currentRadius + b.radius * 0.72;
+
+        if (dx * dx + dy * dy + dz * dz <= hitR * hitR) {
+          b.redHot = true;
+          b.redHotTimer = 0;
+
+          const radialLen = Math.hypot(dx, dy, dz);
+          if (radialLen > 0.001) {
+            b.redHotDir.set(
+              (dx / radialLen) * 0.75 + dxDir * 0.45,
+              Math.max(0.28, (dy / radialLen) * 0.45 + 0.45),
+              (dz / radialLen) * 0.75 + dzDir * 0.45
+            ).normalize();
+          } else {
+            b.redHotDir.set(
+              dxDir + (Math.random() - 0.5) * 0.8,
+              0.68,
+              dzDir + (Math.random() - 0.5) * 0.8
+            ).normalize();
+          }
+
+          redHotColor.setRGB(2.2, 0.14, 0.04);
+          blockMeshes[b.variant].setColorAt(b.instId, redHotColor);
+          syncBlockMatrix(b);
+          spawnIgnitionSparks(b.pos, b.redHotDir);
+
+          if (b.variant === 0) { colDirtyA = true; matDirtyA = true; }
+          else { colDirtyB = true; matDirtyB = true; }
+        }
+      }
+
+      if (colDirtyA && blockMeshes[0].instanceColor) blockMeshes[0].instanceColor.needsUpdate = true;
+      if (colDirtyB && blockMeshes[1].instanceColor) blockMeshes[1].instanceColor.needsUpdate = true;
+      if (matDirtyA) blockMeshes[0].instanceMatrix.needsUpdate = true;
+      if (matDirtyB) blockMeshes[1].instanceMatrix.needsUpdate = true;
+    }
+
+    function updateRedHotBlocks(dt) {
+      let colDirtyA = false;
+      let colDirtyB = false;
+      let matDirtyA = false;
+      let matDirtyB = false;
+
+      for (let i = 0; i < blocks.length; i++) {
+        const b = blocks[i];
+
+        if (b.redHot) {
+          if (b.outOfBounds) {
+            b.redHot = false;
+            continue;
+          }
+
+          b.redHotTimer += dt;
+          if (b.redHotTimer >= BEAM_REDHOT_DELAY) {
+            // 0.15s elapsed: MASSIVE DETONATION!
+            b.redHot = false;
+            b.beamExploded = true;
+            b.charCool = 1.0;
+
+            const blastPower = 2.0 + Math.random() * 1.1;
+            const impX = b.redHotDir.x * blastPower + (Math.random() - 0.5) * 1.1;
+            const impY = Math.max(0.95, b.redHotDir.y * blastPower + 0.65 + Math.random() * 0.65);
+            const impZ = b.redHotDir.z * blastPower + (Math.random() - 0.5) * 1.1;
+            const angX = (Math.random() - 0.5) * 16;
+            const angY = (Math.random() - 0.5) * 16;
+            const angZ = (Math.random() - 0.5) * 16;
+
+            // Wake with dominoDepth=0 & cascadeUp=true so domino chain & upper collapse work naturally
+            wakeBlock(b, impX, impY, impZ, angX, angY, angZ, 0, true);
+            spawnBurst(b.pos, b.vel, 2.2);
+            registerBlockBroken(b, true);
+            sound.playBeamExplosion();
+
+            redHotColor.setRGB(2.5, 0.32, 0.08);
+            blockMeshes[b.variant].setColorAt(b.instId, redHotColor);
+            syncBlockMatrix(b);
+          } else {
+            // Escalate incandescent red-hot glow & tremor toward detonation
+            const ratio = b.redHotTimer / BEAM_REDHOT_DELAY;
+            redHotColor.setRGB(2.2 + ratio * 1.1, 0.12 + ratio * 0.28, 0.04 + ratio * 0.08);
+            blockMeshes[b.variant].setColorAt(b.instId, redHotColor);
+            syncBlockMatrix(b);
+          }
+
+          if (b.variant === 0) { colDirtyA = true; matDirtyA = true; }
+          else { colDirtyB = true; matDirtyB = true; }
+        } else if (b.charCool > 0) {
+          // Cool down from glowing ember to scorched dark concrete
+          b.charCool = Math.max(0, b.charCool - dt * 2.2);
+          const c = b.charCool;
+          redHotColor.setRGB(
+            0.52 + c * 1.65,
+            0.46 * (1 - c) + 0.16 * c,
+            0.48 * (1 - c) + 0.04 * c
+          );
+          blockMeshes[b.variant].setColorAt(b.instId, redHotColor);
+          if (b.variant === 0) colDirtyA = true;
+          else colDirtyB = true;
+        }
+      }
+
+      if (colDirtyA && blockMeshes[0].instanceColor) blockMeshes[0].instanceColor.needsUpdate = true;
+      if (colDirtyB && blockMeshes[1].instanceColor) blockMeshes[1].instanceColor.needsUpdate = true;
+      if (matDirtyA) blockMeshes[0].instanceMatrix.needsUpdate = true;
+      if (matDirtyB) blockMeshes[1].instanceMatrix.needsUpdate = true;
     }
 
     // =========================================================================
@@ -1618,9 +2496,10 @@
     }
 
     // =========================================================================
-    // Desktop Preview Controls (Mouse Drag Look + Click Start / Virtual Punch)
+    // Desktop Preview Controls (Mouse Drag Look + Click Start / Punch / Beam)
     // =========================================================================
     let isPointerDown = false;
+    let pointerStartedBeam = false;
     let lastPtrX = 0;
     let lastPtrY = 0;
     let dragDistance = 0;
@@ -1655,9 +2534,17 @@
     renderer.domElement.addEventListener('pointerdown', (e) => {
       if (renderer.xr.isPresenting) return;
       isPointerDown = true;
+      pointerStartedBeam = false;
       lastPtrX = e.clientX;
       lastPtrY = e.clientY;
       dragDistance = 0;
+
+      // Desktop Beam: hold primary mouse button when gauge is 100% to fire toward screen center
+      if (e.button === 0 && gameState === 'PLAYING' && beamGauge >= 100 && !beam.active) {
+        sound.unlock();
+        startBeam('desktop', null);
+        pointerStartedBeam = true;
+      }
     });
 
     window.addEventListener('pointermove', (e) => {
@@ -1673,12 +2560,18 @@
       camera.rotation.set(camPitch, camYaw, 0);
     });
 
-    window.addEventListener('pointerup', (e) => {
+    function releaseDesktopPointer(e, allowClickAction) {
       if (!isPointerDown) return;
       isPointerDown = false;
-      if (renderer.xr.isPresenting) return;
+      const wasBeam = pointerStartedBeam;
+      pointerStartedBeam = false;
 
-      if (dragDistance < 8) {
+      if (beam.active && beam.sourceType === 'desktop') {
+        stopBeam();
+      }
+      if (renderer.xr.isPresenting || wasBeam || !allowClickAction) return;
+
+      if (dragDistance < 8 && e) {
         sound.unlock();
         if (gameState === 'PLAYING') {
           launchDesktopSwipe(e.clientX, e.clientY);
@@ -1686,7 +2579,11 @@
           handleTriggerAction();
         }
       }
-    });
+    }
+
+    window.addEventListener('pointerup', (e) => releaseDesktopPointer(e, true));
+    window.addEventListener('pointercancel', () => releaseDesktopPointer(null, false));
+    window.addEventListener('blur', () => releaseDesktopPointer(null, false));
 
     // =========================================================================
     // WebXR Session Button (navigator.xr / immersive-vr)
@@ -1731,6 +2628,8 @@
 
             session.addEventListener('end', () => {
               currentXRSession = null;
+              stopBeam();
+              hands.forEach((h) => { h.triggerHeld = false; });
               vrButton.textContent = 'ENTER VR';
               hintEl.style.display = '';
               camera.position.set(0, 1.56, 0.08);
@@ -1810,6 +2709,7 @@
           timeLeft = 0;
           gameState = 'RESULT';
           resultElapsed = 0;
+          stopBeam();
           desktopFist.active = false;
           desktopFist.mesh.visible = false;
           sound.playFinish();
@@ -1823,7 +2723,9 @@
         }
       }
 
-      // Update destruction physics, particles, ambient lights & cars
+      // Update Giant God Warrior Beam, red-hot delayed explosions, physics & ambient elements
+      updateBeam(dt, nowSec);
+      updateRedHotBlocks(dt);
       updatePhysics(dt);
       updateParticles(dt);
       updateAviationLights(nowSec);
