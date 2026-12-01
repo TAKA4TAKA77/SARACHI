@@ -34,7 +34,13 @@
       pointer-events: none;
       z-index: 10;
     }
-    #vr-button {
+    #ui-buttons {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      pointer-events: none;
+    }
+    #vr-button, #reset-button {
       pointer-events: auto;
       padding: 13px 30px;
       border-radius: 999px;
@@ -48,10 +54,25 @@
       box-shadow: 0 0 24px rgba(255, 170, 50, 0.25);
       transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
     }
+    #reset-button {
+      padding: 13px 22px;
+      border-color: rgba(145, 175, 225, 0.55);
+      color: #cfe0ff;
+      font-size: 14px;
+      letter-spacing: 0.08em;
+      box-shadow: 0 0 18px rgba(100, 145, 230, 0.2);
+    }
     #vr-button:hover:not(:disabled) {
       transform: translateY(-1px);
       background: rgba(28, 34, 54, 0.95);
       box-shadow: 0 0 32px rgba(255, 190, 70, 0.45);
+    }
+    #reset-button:hover {
+      transform: translateY(-1px);
+      background: rgba(28, 36, 58, 0.95);
+      border-color: rgba(255, 190, 95, 0.75);
+      color: #ffe3a3;
+      box-shadow: 0 0 24px rgba(255, 170, 60, 0.3);
     }
     #vr-button:disabled {
       opacity: 0.72;
@@ -80,8 +101,11 @@
 </head>
 <body>
   <div id="ui-overlay">
-    <button id="vr-button" disabled>VR CHECKING...</button>
-    <div id="hint">ドラッグで見回す ／ クリックで開始・パンチ ／ ゲージMAX時に長押しで巨神兵ビーム（VRはトリガー）</div>
+    <div id="ui-buttons">
+      <button id="vr-button" disabled>VR CHECKING...</button>
+      <button id="reset-button" type="button">リセット (R)</button>
+    </div>
+    <div id="hint">ドラッグで見回す ／ クリックで開始・パンチ ／ ゲージMAX時に長押しで巨神兵ビーム（VRはトリガー） ／ Rキーでリセット</div>
   </div>
 
   <script type="module">
@@ -105,28 +129,39 @@
     const EMPTY_ROW = 3;
 
     // Custom lightweight physics
-    const GRAVITY = -9.8 * 0.4; // 0.4x gravity for tokusatsu miniature mass feel
+    const GRAVITY = -9.8 * 0.4;          // 0.4x gravity for tokusatsu miniature mass feel
     const FIST_RADIUS = 0.072;
-    const FIST_MIN_SPEED = 0.34;
+    const FIST_MIN_SPEED = 0.52;         // ~1.5x sturdier than 0.34
+    const FIST_BASE_FLOOR_MIN_SPEED = 0.86; // Extra sturdy 1F foundation against light grazing
+    const DOMINO_MIN_SPEED_SQ = 0.52;    // ~0.72 m/s required to topple neighboring upper floors
+    const DOMINO_BASE_MIN_SPEED_SQ = 0.95; // ~0.97 m/s required to topple neighboring 1F base
+    const DOMINO_MAX_DEPTH = 1;          // Limit chain propagation to 1 neighbor hop
     const BREAK_DIST = 0.042;
     const SLEEP_LIN_SQ = 0.0012;
     const SLEEP_ANG_SQ = 0.025;
+
+    // Reset long-press configuration
+    const RESET_HOLD_DURATION = 0.8;     // VR grip (squeeze) hold seconds to reset to TITLE
 
     // Particle pool caps
     const MAX_RUBBLE = 420;
     const MAX_SPARKS = 450;
 
     // Giant God Warrior Beam configuration
-    const BEAM_GAUGE_PER_BLOCK = 5;     // +5% per broken block (20 blocks = 100%)
-    const BEAM_DURATION = 2.5;          // 100 -> 0% in ~2.5s
+    const BEAM_GAUGE_PER_BLOCK = 5;      // +5% per broken block (20 blocks = 100%)
+    const BEAM_DURATION = 2.5;           // 100 -> 0% in ~2.5s
     const BEAM_DRAIN_RATE = 100 / BEAM_DURATION;
-    const BEAM_CHARGE_TIME = 0.3;       // 0.3s narrow convergence laser before 5x expansion
-    const BEAM_LENGTH = 3.2;            // ~3m to pierce the entire miniature city
-    const BEAM_CORE_NARROW_R = 0.008;
-    const BEAM_OUTER_NARROW_R = 0.016;
-    const BEAM_EXPAND_MULT = 5.0;       // Expands to 5x radius after 0.3s
-    const BEAM_REDHOT_DELAY = 0.15;     // 0.15s red-hot glow before detonation
-    const BEAM_RING_COUNT = 8;          // Looping light rings along beam
+    const BEAM_CHARGE_TIME = 0.3;        // 0.3s narrow convergence laser before 5x expansion
+    const BEAM_LENGTH = 3.2;             // ~3m to pierce the entire miniature city
+    const BEAM_CORE_NARROW_R = 0.004;    // Halved: 0.008 -> 0.004 (expands 5x to 0.020)
+    const BEAM_OUTER_NARROW_R = 0.008;   // Halved: 0.016 -> 0.008 (expands 5x to 0.040)
+    const BEAM_EXPAND_MULT = 5.0;        // Expands to 5x radius after 0.3s
+    const BEAM_REDHOT_DELAY = 0.15;      // 0.15s red-hot glow before detonation
+    const BEAM_RING_COUNT = 8;           // Looping light rings along beam
+    const BEAM_CUT_COOLDOWN = 0.9;       // Prevent repeated slicing on same building
+    const BEAM_CUT_GLOW_DURATION = 1.5;  // Molten orange-white cut seam cooling time (s)
+    const BEAM_CUT_IMMUNE_TIME = 0.52;   // Grace window so sliced upper chunk slides off cleanly
+    const BEAM_STUMP_DWELL_TIME = 0.24;  // Sustained beam contact time to detonate remaining stump
 
     // =========================================================================
     // Scene, Camera, Renderer
@@ -491,6 +526,7 @@
         this.lastCrashTime = 0;
         this.lastBounceTime = 0;
         this.lastBeamExpTime = 0;
+        this.lastBeamCutTime = 0;
         this.beamNodes = null;
       }
 
@@ -846,6 +882,71 @@
         osc.start(now);
         osc.stop(now + 0.38);
       }
+
+      playBeamCut() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        if (now - this.lastBeamCutTime < 0.055) return;
+        this.lastBeamCutTime = now;
+
+        // High-energy laser shear / sizzle sweep
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(1450 + Math.random() * 260, now);
+        osc.frequency.exponentialRampToValueAtTime(240, now + 0.19);
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1800, now);
+        filter.frequency.exponentialRampToValueAtTime(520, now + 0.19);
+        filter.Q.value = 2.4;
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.24, now + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.master);
+        osc.start(now);
+        osc.stop(now + 0.23);
+
+        // Crisp concrete/steel crackle
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const nFilter = this.ctx.createBiquadFilter();
+        nFilter.type = 'highpass';
+        nFilter.frequency.setValueAtTime(1350, now);
+
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.22, now + 0.006);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+        noise.connect(nFilter);
+        nFilter.connect(nGain);
+        nGain.connect(this.master);
+        noise.start(now, Math.random() * 0.4, 0.16);
+      }
+
+      playReset() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        [660, 493.88, 392].forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.045);
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.001, now + idx * 0.045);
+          gain.gain.linearRampToValueAtTime(0.14, now + idx * 0.045 + 0.008);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.045 + 0.14);
+          osc.connect(gain);
+          gain.connect(this.master);
+          osc.start(now + idx * 0.045);
+          osc.stop(now + idx * 0.045 + 0.16);
+        });
+      }
     }
 
     const sound = new SoundEngine();
@@ -859,23 +960,58 @@
 
     const sharedBoxGeo = new THREE.BoxGeometry(1, 1, 1);
 
-    // Enable incandescent red-hot emissive glow & scorched dimming via InstancedMesh color (0 extra draw calls)
+    // Enable incandescent red-hot detonation glow, molten cut-seam glow & scorched dimming via InstancedMesh color (0 extra draw calls)
     function enableRedHotShader(mat) {
       mat.onBeforeCompile = (shader) => {
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <emissivemap_fragment>',
-          `#include <emissivemap_fragment>
-          #ifdef USE_INSTANCING_COLOR
-            float redHeat = max(0.0, vColor.r - 1.0);
-            if (redHeat > 0.01) {
-              float h = min(1.0, redHeat);
-              totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(2.5, 0.16, 0.03), h)
-                + vec3(redHeat * 0.9, redHeat * 0.16, redHeat * 0.02);
-            } else if (vColor.r < 0.99) {
-              totalEmissiveRadiance *= vColor.r;
-            }
-          #endif`
-        );
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            '#include <common>',
+            '#include <common>\nvarying float vCutLocalY;'
+          )
+          .replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\nvCutLocalY = position.y;'
+          );
+
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            '#include <common>\nvarying float vCutLocalY;'
+          )
+          .replace(
+            '#include <emissivemap_fragment>',
+            `#include <emissivemap_fragment>
+            #ifdef USE_INSTANCING_COLOR
+              float cutHeat = max(0.0, (vColor.g - 1.0) / 0.9);
+              if (cutHeat > 0.005) {
+                float h = clamp(cutHeat, 0.0, 1.0);
+                // vColor.b > 1.0 marks top (+Y) cut face; <= 1.0 marks bottom (-Y) cut face
+                float faceProx = vColor.b > 1.0
+                  ? clamp(vCutLocalY + 0.5, 0.0, 1.0)
+                  : clamp(0.5 - vCutLocalY, 0.0, 1.0);
+                float seamMask = 0.35 + 0.65 * (faceProx * faceProx);
+                float localHeat = clamp(h * seamMask * 1.25, 0.0, 1.0);
+                vec3 emberCol = vec3(1.8, 0.32, 0.03);
+                vec3 orangeCol = vec3(2.85, 1.05, 0.16);
+                vec3 whiteHotCol = vec3(3.6, 2.85, 1.75);
+                vec3 glowCol = localHeat < 0.55
+                  ? mix(emberCol, orangeCol, localHeat / 0.55)
+                  : mix(orangeCol, whiteHotCol, (localHeat - 0.55) / 0.45);
+                float edgeFlash = smoothstep(0.72, 1.0, faceProx) * h * h;
+                glowCol += vec3(2.2, 1.55, 0.95) * edgeFlash;
+                totalEmissiveRadiance = mix(totalEmissiveRadiance, glowCol, clamp(h * (0.55 + 0.45 * faceProx), 0.0, 1.0));
+              } else {
+                float redHeat = max(0.0, vColor.r - 1.0);
+                if (redHeat > 0.01) {
+                  float h = min(1.0, redHeat);
+                  totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(2.5, 0.16, 0.03), h)
+                    + vec3(redHeat * 0.9, redHeat * 0.16, redHeat * 0.02);
+                } else if (vColor.r < 0.99) {
+                  totalEmissiveRadiance *= vColor.r;
+                }
+              }
+            #endif`
+          );
       };
     }
 
@@ -981,6 +1117,12 @@
             beamExploded: false,
             charCool: 0,
             redHotDir: new THREE.Vector3(),
+            cutGlow: 0,
+            cutFace: 0,
+            cutImmuneTimer: 0,
+            beamStayTime: 0,
+            beamTouchedThisFrame: false,
+            beamAffected: false,
             price
           };
           blocks.push(block);
@@ -990,9 +1132,12 @@
         buildings.push({
           col,
           row,
+          cx,
+          cz,
           blocks: bldgBlocks,
           topBlock: bldgBlocks[bldgBlocks.length - 1],
-          lightPhase: cityRand() * Math.PI * 2
+          lightPhase: cityRand() * Math.PI * 2,
+          cutCooldown: 0
         });
       }
     }
@@ -1211,6 +1356,8 @@
     let beamReadyPlayed = false;
     let hudPulse = 0;
     let resultElapsed = 0;
+    let resetHoldProgress = 0; // 0..1 VR grip long-press progress
+    let resetFlashTimer = 0;   // Brief confirmation flash after reset
     let hudNeedsRedraw = true;
     let lastHudDrawTime = -1;
 
@@ -1222,6 +1369,9 @@
       elapsed: 0,
       origin: new THREE.Vector3(),
       dir: new THREE.Vector3(0, 0, -1),
+      prevDir: new THREE.Vector3(0, 0, -1),
+      hasPrevDir: false,
+      sweepVel: new THREE.Vector3(),
       currentRadius: BEAM_OUTER_NARROW_R,
       ringPhases: Array.from({ length: BEAM_RING_COUNT }, (_, i) => i / BEAM_RING_COUNT),
       lastHapticTime: 0
@@ -1469,6 +1619,49 @@
         }
       }
 
+      // Always-visible corner guide: VR grip long-press reset + progress indicator
+      ctx.save();
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      const guideX = W - 40;
+      const guideY = 42;
+      if (resetHoldProgress > 0.005) {
+        ctx.fillStyle = '#ffd06b';
+        ctx.shadowColor = 'rgba(255, 160, 40, 0.85)';
+        ctx.shadowBlur = 10;
+        ctx.font = '800 20px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('リセット中...', guideX, guideY);
+        ctx.shadowBlur = 0;
+
+        const pBarW = 196;
+        const pBarH = 10;
+        const pBarX = guideX - pBarW;
+        const pBarY = guideY + 15;
+        drawRoundRect(ctx, pBarX, pBarY, pBarW, pBarH, 5);
+        ctx.fillStyle = 'rgba(12, 16, 28, 0.92)';
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = 'rgba(255, 185, 75, 0.8)';
+        ctx.stroke();
+
+        const fillW = Math.max(6, (pBarW - 4) * Math.min(1, resetHoldProgress));
+        drawRoundRect(ctx, pBarX + 2, pBarY + 2, fillW, pBarH - 4, 3);
+        const rGrad = ctx.createLinearGradient(pBarX, pBarY, pBarX + pBarW, pBarY);
+        rGrad.addColorStop(0, '#ffaa33');
+        rGrad.addColorStop(1, '#ff4d4d');
+        ctx.fillStyle = rGrad;
+        ctx.fill();
+      } else if (resetFlashTimer > 0) {
+        ctx.fillStyle = `rgba(140, 235, 255, ${Math.min(1, resetFlashTimer * 2.2).toFixed(2)})`;
+        ctx.font = '800 19px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('リセット完了', guideX, guideY);
+      } else {
+        ctx.fillStyle = 'rgba(155, 178, 215, 0.68)';
+        ctx.font = '600 18px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('グリップ長押し：リセット', guideX, guideY);
+      }
+      ctx.restore();
+
       hudTex.needsUpdate = true;
     }
 
@@ -1510,6 +1703,9 @@
         inputSource: null,
         connected: false,
         triggerHeld: false,
+        squeezeHeld: false,
+        squeezeHoldTime: 0,
+        squeezeTriggered: false,
         prevPos: new THREE.Vector3(),
         currPos: new THREE.Vector3(),
         vel: new THREE.Vector3(),
@@ -1527,6 +1723,9 @@
         hand.inputSource = null;
         hand.connected = false;
         hand.triggerHeld = false;
+        hand.squeezeHeld = false;
+        hand.squeezeHoldTime = 0;
+        hand.squeezeTriggered = false;
         hand.mesh.visible = false;
         hand.hasPrev = false;
         if (beam.active && beam.sourceType === 'vr' && beam.hand === hand) {
@@ -1549,6 +1748,15 @@
         if (beam.active && beam.sourceType === 'vr' && beam.hand === hand) {
           stopBeam();
         }
+      });
+      controller.addEventListener('squeezestart', () => {
+        sound.unlock();
+        hand.squeezeHeld = true;
+      });
+      controller.addEventListener('squeezeend', () => {
+        hand.squeezeHeld = false;
+        hand.squeezeHoldTime = 0;
+        hand.squeezeTriggered = false;
       });
 
       return hand;
@@ -1693,6 +1901,8 @@
       beam.sourceType = sourceType;
       beam.hand = handRef;
       beam.elapsed = 0;
+      beam.hasPrevDir = false;
+      beam.sweepVel.set(0, 0, 0);
       beam.currentRadius = BEAM_OUTER_NARROW_R;
       beamReadyPlayed = false;
 
@@ -1715,6 +1925,8 @@
       beam.active = false;
       beam.sourceType = null;
       beam.hand = null;
+      beam.hasPrevDir = false;
+      beam.sweepVel.set(0, 0, 0);
       beamGroup.visible = false;
       beamLight.visible = false;
       beamLight.intensity = 0;
@@ -1778,6 +1990,10 @@
     function resetCity() {
       stopBeam();
 
+      for (let i = 0; i < buildings.length; i++) {
+        buildings[i].cutCooldown = 0;
+      }
+
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i];
         b.pos.copy(b.initPos);
@@ -1794,6 +2010,12 @@
         b.beamExploded = false;
         b.charCool = 0;
         b.redHotDir.set(0, 0, 0);
+        b.cutGlow = 0;
+        b.cutFace = 0;
+        b.cutImmuneTimer = 0;
+        b.beamStayTime = 0;
+        b.beamTouchedThisFrame = false;
+        b.beamAffected = false;
         syncBlockMatrix(b);
         blockMeshes[b.variant].setColorAt(b.instId, WHITE_COLOR);
       }
@@ -1814,8 +2036,23 @@
       hudNeedsRedraw = true;
     }
 
+    function resetToTitle(handRef = null) {
+      desktopFist.active = false;
+      desktopFist.mesh.visible = false;
+      resetCity();
+      gameState = 'TITLE';
+      resetHoldProgress = 0;
+      resetFlashTimer = 0.75;
+      sound.playReset();
+      if (handRef) {
+        pulseHandHaptics(handRef, 0.75, 95, 0);
+      }
+      hudNeedsRedraw = true;
+    }
+
     function startGame() {
       resetCity();
+      resetFlashTimer = 0;
       gameState = 'PLAYING';
       sound.playStart();
       hudNeedsRedraw = true;
@@ -1835,10 +2072,13 @@
     // =========================================================================
     // Lightweight Custom Destruction Physics
     // =========================================================================
-    function wakeBlock(block, impX, impY, impZ, angX, angY, angZ, dominoDepth, cascadeUp) {
+    function wakeBlock(block, impX, impY, impZ, angX, angY, angZ, dominoDepth, cascadeUp, fromBeam = false) {
       const wasSleeping = block.sleeping;
       block.sleeping = false;
       block.bounced = false;
+      if (fromBeam) {
+        block.beamAffected = true;
+      }
       if (wasSleeping || dominoDepth < block.dominoDepth) {
         block.dominoDepth = dominoDepth;
       }
@@ -1847,8 +2087,8 @@
       block.vel.y += impY;
       block.vel.z += impZ;
 
-      // Cap extreme speeds so blocks stay visually readable
-      const maxSpd = 3.6;
+      // Cap extreme speeds so blocks stay visually readable and weighty
+      const maxSpd = 2.8;
       const spdSq = block.vel.lengthSq();
       if (spdSq > maxSpd * maxSpd) {
         block.vel.multiplyScalar(maxSpd / Math.sqrt(spdSq));
@@ -1868,18 +2108,21 @@
             upper.sleeping = false;
             upper.bounced = false;
             upper.dominoDepth = dominoDepth;
-            // Upper floors lag slightly behind the swept lower floor and tip over
-            const follow = Math.max(0.28, 0.68 - floorsAbove * 0.16);
+            if (fromBeam || block.beamAffected) {
+              upper.beamAffected = true;
+            }
+            // Upper floors lag slightly behind the swept lower floor and tip over with weight
+            const follow = Math.max(0.22, 0.56 - floorsAbove * 0.14);
             upper.vel.set(
-              impX * follow + (Math.random() - 0.5) * 0.18,
-              Math.max(0.05, impY * 0.35),
-              impZ * follow + (Math.random() - 0.5) * 0.18
+              impX * follow + (Math.random() - 0.5) * 0.12,
+              Math.max(0.03, impY * 0.28),
+              impZ * follow + (Math.random() - 0.5) * 0.12
             );
             // Tipping torque perpendicular to horizontal impulse
             upper.angVel.set(
-              impZ * 2.4 + (Math.random() - 0.5) * 2.0,
-              (Math.random() - 0.5) * 2.5,
-              -impX * 2.4 + (Math.random() - 0.5) * 2.0
+              impZ * 1.9 + (Math.random() - 0.5) * 1.4,
+              (Math.random() - 0.5) * 1.8,
+              -impX * 1.9 + (Math.random() - 0.5) * 1.4
             );
           }
         }
@@ -1911,6 +2154,9 @@
         const b = blocks[i];
         if (b.outOfBounds) continue;
 
+        // Ground floor (1F) foundation is extra sturdy against light grazing
+        if (b.sleeping && b.floorIndex === 0 && speed < FIST_BASE_FLOOR_MIN_SPEED) continue;
+
         closestPointOnSegment(prevPos, currPos, b.pos, tmpVecA);
         const dx = b.pos.x - tmpVecA.x;
         const dy = b.pos.y - tmpVecA.y;
@@ -1923,17 +2169,18 @@
           if (!b.sleeping && b.vel.lengthSq() > speed * speed * 0.55) continue;
 
           const dist = Math.sqrt(distSq) || 0.001;
-          const pushScale = Math.min(2.6, 0.78 + speed * 0.72);
-          const impX = vel.x * 0.72 + (dx / dist) * 0.35 * pushScale;
-          const impY = Math.max(0.22, vel.y * 0.45 + 0.32 * pushScale);
-          const impZ = vel.z * 0.72 + (dz / dist) * 0.35 * pushScale;
+          const baseResist = b.floorIndex === 0 ? 0.80 : 1.0;
+          const pushScale = Math.min(1.85, 0.52 + speed * 0.50) * baseResist;
+          const impX = (vel.x * 0.50 + (dx / dist) * 0.22 * pushScale) * baseResist;
+          const impY = Math.max(0.12, (vel.y * 0.32 + 0.20 * pushScale) * baseResist);
+          const impZ = (vel.z * 0.50 + (dz / dist) * 0.22 * pushScale) * baseResist;
 
-          const angX = impZ * 3.8 + (Math.random() - 0.5) * 4.5;
-          const angY = (Math.random() - 0.5) * 5.5;
-          const angZ = -impX * 3.8 + (Math.random() - 0.5) * 4.5;
+          const angX = impZ * 2.8 + (Math.random() - 0.5) * 3.0;
+          const angY = (Math.random() - 0.5) * 3.6;
+          const angZ = -impX * 2.8 + (Math.random() - 0.5) * 3.0;
 
           const wasSleeping = b.sleeping;
-          wakeBlock(b, impX, impY, impZ, angX, angY, angZ, 0, true);
+          wakeBlock(b, impX, impY, impZ, angX, angY, angZ, 0, true, false);
           hitCount++;
 
           if (wasSleeping) {
@@ -2025,7 +2272,7 @@
           const movedSq = b.pos.distanceToSquared(b.initPos);
           // yy is cos(tilt angle)
           if (movedSq > BREAK_DIST * BREAK_DIST || yy < 0.78 || b.outOfBounds) {
-            registerBlockBroken(b, false);
+            registerBlockBroken(b, b.beamAffected);
           }
         }
 
@@ -2046,9 +2293,9 @@
       // 2. Domino chain collisions (flying/falling blocks hitting neighboring buildings)
       for (let i = 0; i < blocks.length; i++) {
         const a = blocks[i];
-        if (a.sleeping || a.outOfBounds || a.dominoDepth >= 2) continue;
+        if (a.sleeping || a.outOfBounds || a.dominoDepth >= DOMINO_MAX_DEPTH) continue;
         const speedSq = a.vel.lengthSq();
-        if (speedSq < 0.045) continue;
+        if (speedSq < DOMINO_MIN_SPEED_SQ) continue;
 
         const col = Math.floor((a.pos.x + CITY_SPAN * 0.5) / CELL_SIZE);
         const row = Math.floor((a.pos.z - TABLE_CENTER_Z + CITY_SPAN * 0.5) / CELL_SIZE);
@@ -2066,6 +2313,8 @@
             for (let k = 0; k < targetBldg.blocks.length; k++) {
               const t = targetBldg.blocks[k];
               if (!t.sleeping) continue;
+              // Neighbor 1F base requires an even stronger direct hit to topple
+              if (t.floorIndex === 0 && speedSq < DOMINO_BASE_MIN_SPEED_SQ) continue;
 
               if (
                 Math.abs(a.pos.x - t.pos.x) < (a.hx + t.hx) * 0.94 &&
@@ -2077,24 +2326,25 @@
                 const d = tmpVecB.length() || 0.001;
                 tmpVecB.multiplyScalar(1 / d);
 
-                const impX = a.vel.x * 0.62 + tmpVecB.x * 0.34;
-                const impY = Math.max(0.14, a.vel.y * 0.25 + 0.16);
-                const impZ = a.vel.z * 0.62 + tmpVecB.z * 0.34;
+                const impX = a.vel.x * 0.36 + tmpVecB.x * 0.18;
+                const impY = Math.max(0.06, a.vel.y * 0.15 + 0.08);
+                const impZ = a.vel.z * 0.36 + tmpVecB.z * 0.18;
 
                 wakeBlock(
                   t,
                   impX, impY, impZ,
-                  impZ * 3.4 + (Math.random() - 0.5) * 2.5,
-                  (Math.random() - 0.5) * 3.0,
-                  -impX * 3.4 + (Math.random() - 0.5) * 2.5,
+                  impZ * 2.4 + (Math.random() - 0.5) * 1.6,
+                  (Math.random() - 0.5) * 2.0,
+                  -impX * 2.4 + (Math.random() - 0.5) * 1.6,
                   a.dominoDepth + 1,
-                  true
+                  true,
+                  a.beamAffected
                 );
 
-                // Momentum transfer damping on incoming block
-                a.vel.multiplyScalar(0.7);
-                spawnBurst(t.pos, t.vel, 0.55);
-                sound.playCrash(Math.min(0.75, Math.sqrt(speedSq) * 0.45), true);
+                // Heavy momentum transfer damping on incoming block
+                a.vel.multiplyScalar(0.5);
+                spawnBurst(t.pos, t.vel, 0.45);
+                sound.playCrash(Math.min(0.7, Math.sqrt(speedSq) * 0.42), true);
                 break;
               }
             }
@@ -2107,8 +2357,18 @@
     }
 
     // =========================================================================
-    // Giant God Warrior Beam Update & Red-Hot Delayed Detonation
+    // Giant God Warrior Beam Update, Slicing & Red-Hot Delayed Detonation
     // =========================================================================
+    const standingBuf = [];
+    const cutSeamOrigin = new THREE.Vector3();
+
+    function applyCutGlowColor(block, targetColor) {
+      const h = block.cutGlow;
+      // Encode cutHeat in g (> 1.0) and top/bottom face side in b (> 1.0 vs < 1.0)
+      const bVal = block.cutFace > 0 ? (1.02 + h * 0.55) : (0.98 - h * 0.15);
+      targetColor.setRGB(1.0 + h * 1.5, 1.0 + h * 0.9, bVal);
+    }
+
     function spawnIgnitionSparks(origin, dir) {
       for (let i = 0; i < 4; i++) {
         const p = sparkPool[sparkCursor];
@@ -2126,6 +2386,28 @@
         );
         p.size = 0.008 + Math.random() * 0.008;
         p.maxLife = 0.16 + Math.random() * 0.16;
+        p.life = p.maxLife;
+      }
+    }
+
+    function spawnCutSparks(origin, sx, sz) {
+      for (let i = 0; i < 10; i++) {
+        const p = sparkPool[sparkCursor];
+        sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
+        p.active = true;
+        p.pos.set(
+          origin.x + (Math.random() - 0.5) * 0.055,
+          origin.y + (Math.random() - 0.5) * 0.012,
+          origin.z + (Math.random() - 0.5) * 0.055
+        );
+        const spread = 0.65 + Math.random() * 0.95;
+        p.vel.set(
+          sx * spread + (Math.random() - 0.5) * 0.9,
+          0.12 + Math.random() * 0.55,
+          sz * spread + (Math.random() - 0.5) * 0.9
+        );
+        p.size = 0.006 + Math.random() * 0.007;
+        p.maxLife = 0.22 + Math.random() * 0.26;
         p.life = p.maxLife;
       }
     }
@@ -2177,6 +2459,15 @@
         beam.dir.subVectors(beamTmpTarget, beam.origin).normalize();
       }
 
+      // Track angular sweep velocity for directional lateral slip during beam slicing
+      if (beam.hasPrevDir) {
+        beam.sweepVel.subVectors(beam.dir, beam.prevDir).multiplyScalar(1 / dt);
+      } else {
+        beam.sweepVel.set(0, 0, 0);
+        beam.hasPrevDir = true;
+      }
+      beam.prevDir.copy(beam.dir);
+
       // 0.3s narrow convergence laser -> rapid 5x expansion into giant beam
       let expandFactor = 1.0;
       if (beam.elapsed < BEAM_CHARGE_TIME) {
@@ -2208,18 +2499,18 @@
       beamEnergyTex.offset.y = (beamEnergyTex.offset.y + dt * 4.8) % 1;
       beamOuterMat.color.setHSL(0.81 + Math.sin(nowSec * 36) * 0.04, 1.0, 0.62);
 
-      // Muzzle flare
-      const muzzleR = outerR * (1.28 + (Math.random() - 0.5) * 0.34);
+      // Muzzle flare scaled to thinner beam radius
+      const muzzleR = outerR * (1.22 + (Math.random() - 0.5) * 0.28);
       beamMuzzleMesh.scale.set(muzzleR, muzzleR, muzzleR);
       beamMuzzleMesh.rotation.set(nowSec * 11, nowSec * 14, 0);
 
-      // High-speed looping energy rings from hand to tip
+      // High-speed looping energy rings from hand to tip (scaled to thinner beam)
       const ringSpeed = beam.elapsed < BEAM_CHARGE_TIME ? 0.95 : 2.15;
       for (let i = 0; i < BEAM_RING_COUNT; i++) {
         beam.ringPhases[i] = (beam.ringPhases[i] + dt * ringSpeed) % 1;
         const phase = beam.ringPhases[i];
         const z = -0.05 - phase * (BEAM_LENGTH - 0.12);
-        const r = outerR * (1.15 + phase * 0.52) * (0.92 + 0.16 * Math.sin(nowSec * 52 + i));
+        const r = outerR * (1.12 + phase * 0.45) * (0.92 + 0.16 * Math.sin(nowSec * 52 + i));
         beamRingPos.set(0, 0, z);
         beamRingQuat.setFromAxisAngle(NEG_Z, nowSec * 6.5 + i);
         beamRingScale.set(r, r, r * 0.85);
@@ -2240,7 +2531,6 @@
         pulseHandHaptics(beam.hand, hStr, 65, 45);
       }
 
-      // Cylinder collision test against ALL blocks (including sleeping ones)
       let colDirtyA = false;
       let colDirtyB = false;
       let matDirtyA = false;
@@ -2248,10 +2538,154 @@
 
       const ox = beam.origin.x, oy = beam.origin.y, oz = beam.origin.z;
       const dxDir = beam.dir.x, dyDir = beam.dir.y, dzDir = beam.dir.z;
+      const horizDirSq = dxDir * dxDir + dzDir * dzDir;
 
+      // Pass 1: Prioritize clean beam-slicing on intact standing buildings (off cooldown)
+      for (let bi = 0; bi < buildings.length; bi++) {
+        const bldg = buildings[bi];
+        if (bldg.cutCooldown > 0) continue;
+
+        standingBuf.length = 0;
+        for (let k = 0; k < bldg.blocks.length; k++) {
+          const blk = bldg.blocks[k];
+          if (blk.sleeping && !blk.outOfBounds && !blk.redHot && !blk.beamExploded) {
+            standingBuf.push(blk);
+          }
+        }
+        if (standingBuf.length < 2) continue;
+
+        let hitAny = false;
+        let bestDistSq = Infinity;
+        let bestCy = 0;
+        let bestCrossY = 0;
+
+        for (let k = 0; k < standingBuf.length; k++) {
+          const b = standingBuf[k];
+          const rx = b.pos.x - ox;
+          const ry = b.pos.y - oy;
+          const rz = b.pos.z - oz;
+          const proj = rx * dxDir + ry * dyDir + rz * dzDir;
+          if (proj < -b.radius || proj > BEAM_LENGTH + b.radius) continue;
+
+          const clamped = proj < 0 ? 0 : (proj > BEAM_LENGTH ? BEAM_LENGTH : proj);
+          const cx = ox + dxDir * clamped;
+          const cy = oy + dyDir * clamped;
+          const cz = oz + dzDir * clamped;
+          const dx = b.pos.x - cx;
+          const dy = b.pos.y - cy;
+          const dz = b.pos.z - cz;
+          const hitR = beam.currentRadius + b.radius * 0.72;
+          const distSq = dx * dx + dy * dy + dz * dz;
+
+          if (distSq <= hitR * hitR && distSq < bestDistSq) {
+            hitAny = true;
+            bestDistSq = distSq;
+            bestCy = cy;
+            // Side of building centerline relative to beam forward direction
+            bestCrossY = dxDir * dz - dzDir * dx;
+          }
+        }
+
+        if (!hitAny) continue;
+
+        // Determine exact height where beam centerline pierces this building
+        let cutY = bestCy;
+        if (horizDirSq > 1e-4) {
+          let tH = ((bldg.cx - ox) * dxDir + (bldg.cz - oz) * dzDir) / horizDirSq;
+          tH = Math.max(0, Math.min(BEAM_LENGTH, tH));
+          cutY = oy + dyDir * tH;
+        }
+
+        // Split standing stack into lower remaining stump and upper detached chunk
+        let splitIdx = standingBuf.length - 1;
+        for (let k = 0; k < standingBuf.length; k++) {
+          if (standingBuf[k].pos.y >= cutY) {
+            splitIdx = k;
+            break;
+          }
+        }
+        const splitPos = Math.max(1, Math.min(standingBuf.length - 1, splitIdx));
+        const lowerTop = standingBuf[splitPos - 1];
+        const upperBottom = standingBuf[splitPos];
+        const seamY = (lowerTop.pos.y + lowerTop.hy + upperBottom.pos.y - upperBottom.hy) * 0.5;
+
+        // Cohesive slide direction: horizontal beam direction + slight lateral slip
+        let fx = dxDir;
+        let fz = dzDir;
+        let fLen = Math.hypot(fx, fz);
+        if (fLen < 0.01) {
+          fx = bldg.cx - ox;
+          fz = bldg.cz - oz;
+          fLen = Math.hypot(fx, fz);
+        }
+        if (fLen < 0.01) {
+          fx = 0;
+          fz = -1;
+          fLen = 1;
+        }
+        fx /= fLen;
+        fz /= fLen;
+
+        const px = -fz;
+        const pz = fx;
+        const sweepLat = beam.sweepVel.x * px + beam.sweepVel.z * pz;
+        const latFactor = Math.abs(sweepLat) > 0.12
+          ? Math.max(-0.55, Math.min(0.55, sweepLat * 0.25))
+          : (bestCrossY >= 0 ? 0.24 : -0.24);
+
+        let sx = fx + px * latFactor;
+        let sz = fz + pz * latFactor;
+        const sLen = Math.hypot(sx, sz) || 1;
+        sx /= sLen;
+        sz /= sLen;
+
+        const slideSpeed = 0.46 + Math.min(0.22, Math.abs(sweepLat) * 0.08);
+        const tiltRate = 0.68;
+
+        // Wake upper chunk as a unified sliding mass (rigid-body velocity about cut seam)
+        for (let k = splitPos; k < standingBuf.length; k++) {
+          const u = standingBuf[k];
+          u.sleeping = false;
+          u.bounced = false;
+          u.dominoDepth = DOMINO_MAX_DEPTH;
+          u.beamAffected = true;
+          u.cutImmuneTimer = BEAM_CUT_IMMUNE_TIME;
+          const dy = Math.max(0, u.pos.y - seamY);
+          const horizSpd = slideSpeed + tiltRate * dy;
+          u.vel.set(sx * horizSpd, 0.035, sz * horizSpd);
+          u.angVel.set(sz * tiltRate, (Math.random() - 0.5) * 0.06, -sx * tiltRate);
+        }
+
+        // Reset dwell timers on remaining lower stump blocks & apply cooldown
+        for (let k = 0; k < splitPos; k++) {
+          standingBuf[k].beamStayTime = 0;
+        }
+        bldg.cutCooldown = BEAM_CUT_COOLDOWN;
+
+        // Molten orange-to-white cut seam glow on both sides of the slice (cools in 1.5s)
+        lowerTop.cutGlow = 1.0;
+        lowerTop.cutFace = 1;
+        applyCutGlowColor(lowerTop, redHotColor);
+        blockMeshes[lowerTop.variant].setColorAt(lowerTop.instId, redHotColor);
+        if (lowerTop.variant === 0) colDirtyA = true;
+        else colDirtyB = true;
+
+        upperBottom.cutGlow = 1.0;
+        upperBottom.cutFace = -1;
+        applyCutGlowColor(upperBottom, redHotColor);
+        blockMeshes[upperBottom.variant].setColorAt(upperBottom.instId, redHotColor);
+        if (upperBottom.variant === 0) colDirtyA = true;
+        else colDirtyB = true;
+
+        cutSeamOrigin.set(bldg.cx, seamY, bldg.cz);
+        spawnCutSparks(cutSeamOrigin, sx, sz);
+        sound.playBeamCut();
+      }
+
+      // Pass 2: Conventional red-hot -> 0.15s detonation for remaining stumps (sustained beam) & non-cuttable blocks
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i];
-        if (b.outOfBounds || b.redHot || b.beamExploded) continue;
+        if (b.outOfBounds || b.redHot || b.beamExploded || b.cutImmuneTimer > 0) continue;
 
         const rx = b.pos.x - ox;
         const ry = b.pos.y - oy;
@@ -2269,8 +2703,19 @@
         const hitR = beam.currentRadius + b.radius * 0.72;
 
         if (dx * dx + dy * dy + dz * dz <= hitR * hitR) {
+          b.beamTouchedThisFrame = true;
+          const bldg = buildings[b.buildingIndex];
+          if (b.sleeping && bldg.cutCooldown > 0) {
+            // Remaining stump right after slicing: require sustained beam exposure before exploding
+            b.beamStayTime += dt;
+            if (b.beamStayTime < BEAM_STUMP_DWELL_TIME) continue;
+          }
+
           b.redHot = true;
           b.redHotTimer = 0;
+          b.cutGlow = 0;
+          b.cutFace = 0;
+          b.beamAffected = true;
 
           const radialLen = Math.hypot(dx, dy, dz);
           if (radialLen > 0.001) {
@@ -2309,8 +2754,23 @@
       let matDirtyA = false;
       let matDirtyB = false;
 
+      // Decay per-building slice cooldowns
+      for (let bi = 0; bi < buildings.length; bi++) {
+        if (buildings[bi].cutCooldown > 0) {
+          buildings[bi].cutCooldown = Math.max(0, buildings[bi].cutCooldown - dt);
+        }
+      }
+
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i];
+
+        if (b.cutImmuneTimer > 0) {
+          b.cutImmuneTimer = Math.max(0, b.cutImmuneTimer - dt);
+        }
+        if (!b.beamTouchedThisFrame && b.beamStayTime > 0) {
+          b.beamStayTime = Math.max(0, b.beamStayTime - dt * 3.0);
+        }
+        b.beamTouchedThisFrame = false;
 
         if (b.redHot) {
           if (b.outOfBounds) {
@@ -2333,8 +2793,8 @@
             const angY = (Math.random() - 0.5) * 16;
             const angZ = (Math.random() - 0.5) * 16;
 
-            // Wake with dominoDepth=0 & cascadeUp=true so domino chain & upper collapse work naturally
-            wakeBlock(b, impX, impY, impZ, angX, angY, angZ, 0, true);
+            // Wake with dominoDepth=0, cascadeUp=true, fromBeam=true (no beam gauge refill)
+            wakeBlock(b, impX, impY, impZ, angX, angY, angZ, 0, true, true);
             spawnBurst(b.pos, b.vel, 2.2);
             registerBlockBroken(b, true);
             sound.playBeamExplosion();
@@ -2352,6 +2812,19 @@
 
           if (b.variant === 0) { colDirtyA = true; matDirtyA = true; }
           else { colDirtyB = true; matDirtyB = true; }
+        } else if (b.cutGlow > 0) {
+          // Cool molten orange-white cut seam back to original building color over ~1.5s
+          b.cutGlow = Math.max(0, b.cutGlow - dt / BEAM_CUT_GLOW_DURATION);
+          if (b.cutGlow > 0.001) {
+            applyCutGlowColor(b, redHotColor);
+            blockMeshes[b.variant].setColorAt(b.instId, redHotColor);
+          } else {
+            b.cutGlow = 0;
+            b.cutFace = 0;
+            blockMeshes[b.variant].setColorAt(b.instId, WHITE_COLOR);
+          }
+          if (b.variant === 0) colDirtyA = true;
+          else colDirtyB = true;
         } else if (b.charCool > 0) {
           // Cool down from glowing ember to scorched dark concrete
           b.charCool = Math.max(0, b.charCool - dt * 2.2);
@@ -2585,6 +3058,24 @@
     window.addEventListener('pointercancel', () => releaseDesktopPointer(null, false));
     window.addEventListener('blur', () => releaseDesktopPointer(null, false));
 
+    // Desktop Reset: R key + on-screen Reset button
+    const resetButton = document.getElementById('reset-button');
+    resetButton.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+    resetButton.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sound.unlock();
+      resetToTitle(null);
+      resetButton.blur();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'r' || e.key === 'R') {
+        sound.unlock();
+        resetToTitle(null);
+      }
+    });
+
     // =========================================================================
     // WebXR Session Button (navigator.xr / immersive-vr)
     // =========================================================================
@@ -2623,15 +3114,24 @@
             currentXRSession = session;
             vrButton.textContent = 'EXIT VR';
             hintEl.style.display = 'none';
+            resetButton.style.display = 'none';
             desktopFist.active = false;
             desktopFist.mesh.visible = false;
 
             session.addEventListener('end', () => {
               currentXRSession = null;
               stopBeam();
-              hands.forEach((h) => { h.triggerHeld = false; });
+              hands.forEach((h) => {
+                h.triggerHeld = false;
+                h.squeezeHeld = false;
+                h.squeezeHoldTime = 0;
+                h.squeezeTriggered = false;
+              });
+              resetHoldProgress = 0;
+              hudNeedsRedraw = true;
               vrButton.textContent = 'ENTER VR';
               hintEl.style.display = '';
+              resetButton.style.display = '';
               camera.position.set(0, 1.56, 0.08);
               camera.rotation.set(camPitch, camYaw, 0);
             });
@@ -2665,11 +3165,56 @@
       lastTime = nowMs;
       const nowSec = nowMs * 0.001;
 
-      // Update WebXR controller velocities and check fist destruction
+      if (resetFlashTimer > 0) {
+        resetFlashTimer = Math.max(0, resetFlashTimer - dt);
+        if (resetFlashTimer === 0) hudNeedsRedraw = true;
+      }
+
+      // Update WebXR controller velocities, grip long-press reset, and fist destruction
       if (renderer.xr.isPresenting) {
+        let maxGripHold = 0;
+        let resetFiredThisFrame = false;
+
         for (let i = 0; i < hands.length; i++) {
           const h = hands[i];
           if (!h.connected) continue;
+
+          // Grip (squeeze) 0.8s long-press to reset immediately from any game state
+          const gp = h.inputSource && h.inputSource.gamepad;
+          const gripBtn = gp && gp.buttons && gp.buttons[1];
+          const gripPressed = h.squeezeHeld || !!(gripBtn && gripBtn.pressed);
+
+          if (gripPressed) {
+            if (!h.squeezeTriggered && !resetFiredThisFrame) {
+              h.squeezeHoldTime += dt;
+              const progress = Math.min(1, h.squeezeHoldTime / RESET_HOLD_DURATION);
+              if (h.squeezeHoldTime >= RESET_HOLD_DURATION) {
+                h.squeezeTriggered = true;
+                h.squeezeHoldTime = 0;
+                // Prevent the other hand from double-triggering if both grips are held
+                hands.forEach((other) => {
+                  if (other !== h) {
+                    const ogp = other.inputSource && other.inputSource.gamepad;
+                    const oBtn = ogp && ogp.buttons && ogp.buttons[1];
+                    const oPressed = other.squeezeHeld || !!(oBtn && oBtn.pressed);
+                    other.squeezeHoldTime = 0;
+                    if (oPressed) other.squeezeTriggered = true;
+                  }
+                });
+                resetFiredThisFrame = true;
+                maxGripHold = 0;
+                sound.unlock();
+                resetToTitle(h);
+              } else {
+                if (progress > maxGripHold) maxGripHold = progress;
+                pulseHandHaptics(h, 0.18 + progress * 0.28, 28, 130);
+              }
+            }
+          } else {
+            h.squeezeHoldTime = 0;
+            h.squeezeTriggered = false;
+          }
+
           h.controller.getWorldPosition(h.currPos);
           if (h.hasPrev) {
             tmpVecA.subVectors(h.currPos, h.prevPos).multiplyScalar(1 / dt);
@@ -2683,22 +3228,33 @@
           }
           h.prevPos.copy(h.currPos);
         }
-      } else if (desktopFist.active) {
-        // Desktop click-swipe virtual fist animation
-        desktopFist.timer += dt;
-        const t = Math.min(1, desktopFist.timer / desktopFist.duration);
-        desktopFist.prevPos.copy(desktopFist.currPos);
-        desktopFist.currPos.lerpVectors(desktopFist.startPos, desktopFist.endPos, t);
-        desktopFist.vel.subVectors(desktopFist.currPos, desktopFist.prevPos).multiplyScalar(1 / dt);
-        desktopFist.mesh.position.copy(desktopFist.currPos);
-        desktopFist.mesh.rotation.y = (t - 0.5) * 1.4;
 
-        if (gameState === 'PLAYING') {
-          applyFistCollisions(desktopFist.prevPos, desktopFist.currPos, desktopFist.vel, null);
+        if (Math.abs(maxGripHold - resetHoldProgress) > 0.004) {
+          resetHoldProgress = maxGripHold;
+          hudNeedsRedraw = true;
         }
-        if (t >= 1) {
-          desktopFist.active = false;
-          desktopFist.mesh.visible = false;
+      } else {
+        if (resetHoldProgress > 0) {
+          resetHoldProgress = 0;
+          hudNeedsRedraw = true;
+        }
+        if (desktopFist.active) {
+          // Desktop click-swipe virtual fist animation
+          desktopFist.timer += dt;
+          const t = Math.min(1, desktopFist.timer / desktopFist.duration);
+          desktopFist.prevPos.copy(desktopFist.currPos);
+          desktopFist.currPos.lerpVectors(desktopFist.startPos, desktopFist.endPos, t);
+          desktopFist.vel.subVectors(desktopFist.currPos, desktopFist.prevPos).multiplyScalar(1 / dt);
+          desktopFist.mesh.position.copy(desktopFist.currPos);
+          desktopFist.mesh.rotation.y = (t - 0.5) * 1.4;
+
+          if (gameState === 'PLAYING') {
+            applyFistCollisions(desktopFist.prevPos, desktopFist.currPos, desktopFist.vel, null);
+          }
+          if (t >= 1) {
+            desktopFist.active = false;
+            desktopFist.mesh.visible = false;
+          }
         }
       }
 
