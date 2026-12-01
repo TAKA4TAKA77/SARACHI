@@ -105,7 +105,7 @@
       <button id="vr-button" disabled>VR CHECKING...</button>
       <button id="reset-button" type="button">リセット (R)</button>
     </div>
-    <div id="hint">ドラッグで見回す ／ クリックで開始・パンチ ／ ゲージMAX時に長押しで巨神兵ビーム（VRはトリガー） ／ Rキーでリセット</div>
+    <div id="hint">ドラッグで見回す ／ クリックで開始・パンチ ／ 1%以上長押しで通常ビーム ／ 100%押し→離しで貯め撃ち（VRはトリガー） ／ Rキーでリセット</div>
   </div>
 
   <script type="module">
@@ -144,12 +144,13 @@
     const RESET_HOLD_DURATION = 0.8;     // VR grip (squeeze) hold seconds to reset to TITLE
 
     // Particle pool caps
-    const MAX_RUBBLE = 420;
-    const MAX_SPARKS = 450;
+    const MAX_RUBBLE = 640;
+    const MAX_SPARKS = 700;
 
-    // Giant God Warrior Beam configuration
+    // Giant God Warrior Beam configuration (Normal Beam: >= 1% gauge, ~20%/s drain)
     const BEAM_GAUGE_PER_BLOCK = 5;      // +5% per broken block (20 blocks = 100%)
-    const BEAM_DURATION = 2.5;           // 100 -> 0% in ~2.5s
+    const BEAM_MIN_GAUGE = 1;            // Fireable whenever gauge >= 1% (and < 100%)
+    const BEAM_DURATION = 5.0;           // 100 -> 0% in ~5.0s (~20%/s)
     const BEAM_DRAIN_RATE = 100 / BEAM_DURATION;
     const BEAM_CHARGE_TIME = 0.3;        // 0.3s narrow convergence laser before 5x expansion
     const BEAM_LENGTH = 3.2;             // ~3m to pierce the entire miniature city
@@ -162,6 +163,18 @@
     const BEAM_CUT_GLOW_DURATION = 1.5;  // Molten orange-white cut seam cooling time (s)
     const BEAM_CUT_IMMUNE_TIME = 0.52;   // Grace window so sliced upper chunk slides off cleanly
     const BEAM_STUMP_DWELL_TIME = 0.24;  // Sustained beam contact time to detonate remaining stump
+
+    // Charge Shot configuration (100% MAX exclusive: hold to charge, release to fire)
+    const CHARGE_GROW_TIME = 0.8;        // ~0.8s orb swell & pitch rise
+    const CHARGE_SHOT_SPEED = 6.0;       // ~6 m/s straight flight (no gravity)
+    const CHARGE_SHOT_RANGE = 3.5;       // ~3.5m range, ends in large final explosion
+    const CHARGE_BLAST_RADIUS = 0.10;    // ~0.10m corridor blast radius (~1.5 buildings)
+    const CHARGE_ORB_MIN_R = 0.012;
+    const CHARGE_ORB_MAX_R = 0.056;
+    const CHARGE_FLY_R = 0.058;
+    const MAX_CHARGE_PARTICLES = 140;
+    const MAX_SHOCKWAVES = 18;
+    const DESKTOP_BEAM_HOLD_MS = 180;    // Hold threshold on desktop to fire normal beam vs quick-click punch
 
     // =========================================================================
     // Scene, Camera, Renderer
@@ -476,6 +489,45 @@
       return tex;
     }
 
+    function createChargeEnergyTexture() {
+      const w = 128;
+      const h = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+
+      const grad = ctx.createLinearGradient(0, 0, w, 0);
+      grad.addColorStop(0.0, '#106cff');
+      grad.addColorStop(0.25, '#42c8ff');
+      grad.addColorStop(0.5, '#d8faff');
+      grad.addColorStop(0.75, '#42c8ff');
+      grad.addColorStop(1.0, '#106cff');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Luminous ice-blue & white plasma filaments
+      for (let i = 0; i < 48; i++) {
+        const x = Math.random() * w;
+        const y = Math.random() * h;
+        const sw = 2 + Math.random() * 5;
+        const sh = 20 + Math.random() * 64;
+        ctx.fillStyle = Math.random() < 0.52
+          ? 'rgba(255, 255, 255, 0.52)'
+          : 'rgba(110, 230, 255, 0.42)';
+        ctx.fillRect(x, y, sw, sh);
+        if (y + sh > h) {
+          ctx.fillRect(x, y - h, sw, sh);
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
     // =========================================================================
     // Diorama Pedestal
     // =========================================================================
@@ -527,7 +579,9 @@
         this.lastBounceTime = 0;
         this.lastBeamExpTime = 0;
         this.lastBeamCutTime = 0;
+        this.lastChargeBlastTime = 0;
         this.beamNodes = null;
+        this.chargeNodes = null;
       }
 
       unlock() {
@@ -930,6 +984,210 @@
         noise.start(now, Math.random() * 0.4, 0.16);
       }
 
+      startChargeSound() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        if (this.chargeNodes) this.stopChargeSound();
+
+        const now = this.ctx.currentTime;
+        const swellEnd = now + CHARGE_GROW_TIME;
+
+        const chargeBus = this.ctx.createGain();
+        chargeBus.gain.setValueAtTime(0.001, now);
+        chargeBus.gain.linearRampToValueAtTime(0.32, now + 0.08);
+        chargeBus.gain.linearRampToValueAtTime(0.54, swellEnd);
+        chargeBus.connect(this.master);
+
+        // Rising crystalline harmonic core (sine + triangle fifth)
+        const osc1 = this.ctx.createOscillator();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(170, now);
+        osc1.frequency.exponentialRampToValueAtTime(680, swellEnd);
+
+        const osc2 = this.ctx.createOscillator();
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(255, now);
+        osc2.frequency.exponentialRampToValueAtTime(1020, swellEnd);
+
+        // Shimmering LFO vibrato / pulse that speeds up as charge peaks
+        const lfo = this.ctx.createOscillator();
+        lfo.type = 'sine';
+        lfo.frequency.setValueAtTime(10, now);
+        lfo.frequency.linearRampToValueAtTime(26, swellEnd);
+        const lfoGain = this.ctx.createGain();
+        lfoGain.gain.setValueAtTime(14, now);
+        lfoGain.gain.linearRampToValueAtTime(42, swellEnd);
+        lfo.connect(lfoGain);
+        lfoGain.connect(osc2.frequency);
+        lfo.start(now);
+
+        const osc1Gain = this.ctx.createGain();
+        osc1Gain.gain.value = 0.55;
+        const osc2Gain = this.ctx.createGain();
+        osc2Gain.gain.value = 0.28;
+        osc1.connect(osc1Gain);
+        osc2.connect(osc2Gain);
+        osc1Gain.connect(chargeBus);
+        osc2Gain.connect(chargeBus);
+
+        // Gathering plasma air-suction noise sweep
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        noise.loop = true;
+
+        const nFilter = this.ctx.createBiquadFilter();
+        nFilter.type = 'bandpass';
+        nFilter.frequency.setValueAtTime(380, now);
+        nFilter.frequency.exponentialRampToValueAtTime(2600, swellEnd);
+        nFilter.Q.value = 2.6;
+
+        const nGain = this.ctx.createGain();
+        nGain.gain.value = 0.36;
+        noise.connect(nFilter);
+        nFilter.connect(nGain);
+        nGain.connect(chargeBus);
+
+        osc1.start(now);
+        osc2.start(now);
+        noise.start(now);
+
+        this.chargeNodes = {
+          chargeBus,
+          sources: [osc1, osc2, lfo, noise]
+        };
+      }
+
+      stopChargeSound() {
+        if (!this.chargeNodes || !this.ctx) return;
+        const nodes = this.chargeNodes;
+        this.chargeNodes = null;
+
+        const now = this.ctx.currentTime;
+        try {
+          nodes.chargeBus.gain.cancelScheduledValues(now);
+          nodes.chargeBus.gain.setValueAtTime(Math.max(0.001, nodes.chargeBus.gain.value), now);
+          nodes.chargeBus.gain.exponentialRampToValueAtTime(0.0005, now + 0.065);
+        } catch (_) {}
+
+        setTimeout(() => {
+          nodes.sources.forEach((src) => {
+            try { src.stop(); } catch (_) {}
+            try { src.disconnect(); } catch (_) {}
+          });
+          try { nodes.chargeBus.disconnect(); } catch (_) {}
+        }, 100);
+      }
+
+      playChargeLaunch() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+
+        // 1. Sub-bass energy cannon punch
+        const sub = this.ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(140, now);
+        sub.frequency.exponentialRampToValueAtTime(26, now + 0.34);
+        const subGain = this.ctx.createGain();
+        subGain.gain.setValueAtTime(0.001, now);
+        subGain.gain.linearRampToValueAtTime(0.68, now + 0.01);
+        subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+        sub.connect(subGain);
+        subGain.connect(this.master);
+        sub.start(now);
+        sub.stop(now + 0.40);
+
+        // 2. High-energy plasma discharge sweep
+        const sweep = this.ctx.createOscillator();
+        sweep.type = 'sawtooth';
+        sweep.frequency.setValueAtTime(1240, now);
+        sweep.frequency.exponentialRampToValueAtTime(145, now + 0.28);
+        const sFilter = this.ctx.createBiquadFilter();
+        sFilter.type = 'bandpass';
+        sFilter.frequency.setValueAtTime(2200, now);
+        sFilter.frequency.exponentialRampToValueAtTime(340, now + 0.28);
+        sFilter.Q.value = 1.6;
+        const sGain = this.ctx.createGain();
+        sGain.gain.setValueAtTime(0.001, now);
+        sGain.gain.linearRampToValueAtTime(0.32, now + 0.012);
+        sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+        sweep.connect(sFilter);
+        sFilter.connect(sGain);
+        sGain.connect(this.master);
+        sweep.start(now);
+        sweep.stop(now + 0.32);
+
+        // 3. Jet-like energy release burst
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const nFilter = this.ctx.createBiquadFilter();
+        nFilter.type = 'bandpass';
+        nFilter.frequency.setValueAtTime(2400, now);
+        nFilter.frequency.exponentialRampToValueAtTime(360, now + 0.32);
+        nFilter.Q.value = 0.85;
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.42, now + 0.01);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+        noise.connect(nFilter);
+        nFilter.connect(nGain);
+        nGain.connect(this.master);
+        noise.start(now, Math.random() * 0.4, 0.38);
+      }
+
+      playChargeBlast(isFinal = false) {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        if (!isFinal && now - this.lastChargeBlastTime < 0.055) return;
+        this.lastChargeBlastTime = now;
+
+        const dur = isFinal ? 0.78 : 0.42;
+        const scale = isFinal ? 1.25 : 0.92;
+
+        // 1. Heavy sub-bass detonation shock
+        const sub = this.ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime((isFinal ? 102 : 90) + Math.random() * 14, now);
+        sub.frequency.exponentialRampToValueAtTime(19, now + dur);
+        const subGain = this.ctx.createGain();
+        subGain.gain.setValueAtTime(0.001, now);
+        subGain.gain.linearRampToValueAtTime(Math.min(0.82, 0.60 * scale), now + 0.01);
+        subGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        sub.connect(subGain);
+        subGain.connect(this.master);
+        sub.start(now);
+        sub.stop(now + dur + 0.04);
+
+        // 2. Low-mid crunching rumble
+        const mid = this.ctx.createOscillator();
+        mid.type = 'triangle';
+        mid.frequency.setValueAtTime(155 + Math.random() * 35, now);
+        mid.frequency.exponentialRampToValueAtTime(30, now + dur * 0.72);
+        const midGain = this.ctx.createGain();
+        midGain.gain.setValueAtTime(0.001, now);
+        midGain.gain.linearRampToValueAtTime(0.32 * scale, now + 0.008);
+        midGain.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.76);
+        mid.connect(midGain);
+        midGain.connect(this.master);
+        mid.start(now);
+        mid.stop(now + dur * 0.8);
+
+        // 3. Thick low-passed explosive blast roar
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const nFilter = this.ctx.createBiquadFilter();
+        nFilter.type = 'lowpass';
+        nFilter.frequency.setValueAtTime(isFinal ? 1250 : 950, now);
+        nFilter.frequency.exponentialRampToValueAtTime(110, now + dur);
+        nFilter.Q.value = 0.9;
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(Math.min(0.75, 0.54 * scale), now + 0.008);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        noise.connect(nFilter);
+        nFilter.connect(nGain);
+        nGain.connect(this.master);
+        noise.start(now, Math.random() * 0.3, Math.min(1.1, dur + 0.05));
+      }
+
       playReset() {
         if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
         const now = this.ctx.currentTime;
@@ -1123,6 +1381,7 @@
             beamStayTime: 0,
             beamTouchedThisFrame: false,
             beamAffected: false,
+            chargeBlasted: false,
             price
           };
           blocks.push(block);
@@ -1305,6 +1564,71 @@
       }
     }
 
+    function spawnBlastBurst(origin, blastCenter, countScale = 1.0) {
+      let rx = origin.x - blastCenter.x;
+      let ry = origin.y - blastCenter.y;
+      let rz = origin.z - blastCenter.z;
+      const rLen = Math.hypot(rx, ry, rz);
+      if (rLen > 0.001) {
+        rx /= rLen;
+        ry /= rLen;
+        rz /= rLen;
+      } else {
+        rx = (Math.random() - 0.5);
+        ry = 0.7;
+        rz = (Math.random() - 0.5);
+      }
+
+      const rCount = Math.max(6, Math.round(14 * countScale));
+      for (let i = 0; i < rCount; i++) {
+        const p = rubblePool[rubbleCursor];
+        rubbleCursor = (rubbleCursor + 1) % MAX_RUBBLE;
+        p.active = true;
+        p.pos.set(
+          origin.x + (Math.random() - 0.5) * 0.06,
+          origin.y + (Math.random() - 0.5) * 0.06,
+          origin.z + (Math.random() - 0.5) * 0.06
+        );
+        const spd = 1.2 + Math.random() * 2.1;
+        p.vel.set(
+          rx * spd * 0.7 + (Math.random() - 0.5) * 1.9,
+          Math.max(0.45, ry * spd * 0.5 + 0.65 + Math.random() * 1.3),
+          rz * spd * 0.7 + (Math.random() - 0.5) * 1.9
+        );
+        p.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+        p.rotVel.set(
+          (Math.random() - 0.5) * 20,
+          (Math.random() - 0.5) * 20,
+          (Math.random() - 0.5) * 20
+        );
+        p.size = 0.009 + Math.random() * 0.015;
+        p.maxLife = 1.1 + Math.random() * 1.0;
+        p.life = p.maxLife;
+        p.bounced = false;
+      }
+
+      const sCount = Math.max(10, Math.round(20 * countScale));
+      for (let i = 0; i < sCount; i++) {
+        const p = sparkPool[sparkCursor];
+        sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
+        p.active = true;
+        p.pos.set(
+          origin.x + (Math.random() - 0.5) * 0.055,
+          origin.y + (Math.random() - 0.5) * 0.055,
+          origin.z + (Math.random() - 0.5) * 0.055
+        );
+        const spd = 1.6 + Math.random() * 2.6;
+        p.vel.set(
+          rx * spd * 0.65 + (Math.random() - 0.5) * 2.5,
+          0.4 + Math.random() * 1.9,
+          rz * spd * 0.65 + (Math.random() - 0.5) * 2.5
+        );
+        p.size = 0.009 + Math.random() * 0.013;
+        p.maxLife = 0.28 + Math.random() * 0.36;
+        p.life = p.maxLife;
+      }
+    }
+
     function clearParticles() {
       const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
       for (let i = 0; i < MAX_RUBBLE; i++) {
@@ -1377,6 +1701,24 @@
       lastHapticTime: 0
     };
 
+    // Charge Shot state (100% MAX exclusive; mutually exclusive with Normal Beam)
+    const chargeShot = {
+      state: 'IDLE',    // 'IDLE' | 'CHARGING' | 'FLYING'
+      sourceType: null, // 'vr' | 'desktop'
+      hand: null,
+      chargeTime: 0,
+      pos: new THREE.Vector3(),
+      prevPos: new THREE.Vector3(),
+      dir: new THREE.Vector3(0, 0, -1),
+      traveled: 0,
+      lastShockwaveDist: -1,
+      particleAcc: 0
+    };
+
+    function isEnergyAttackBusy() {
+      return beam.active || chargeShot.state !== 'IDLE';
+    }
+
     function drawRoundRect(ctx, x, y, w, h, r) {
       ctx.beginPath();
       ctx.moveTo(x + r, y);
@@ -1397,21 +1739,30 @@
       const H = hudCanvas.height;
       ctx.clearRect(0, 0, W, H);
 
-      const isBeamReady = gameState === 'PLAYING' && beamGauge >= 100 && !beam.active;
+      const isChargeCharging = gameState === 'PLAYING' && chargeShot.state === 'CHARGING';
+      const isChargeFlying = gameState === 'PLAYING' && chargeShot.state === 'FLYING';
+      const isChargeReady = gameState === 'PLAYING' && beamGauge >= 100 && !beam.active && chargeShot.state === 'IDLE';
       const isBeamFiring = gameState === 'PLAYING' && beam.active;
+      const isNormalBeamReady = gameState === 'PLAYING' && beamGauge >= BEAM_MIN_GAUGE && beamGauge < 100 && !beam.active && chargeShot.state === 'IDLE';
+      const isChargeTheme = isChargeReady || isChargeCharging || isChargeFlying;
 
       // Sleek semi-transparent dark digital panel
       drawRoundRect(ctx, 16, 16, W - 32, H - 32, 26);
       ctx.fillStyle = 'rgba(6, 10, 20, 0.78)';
       ctx.fill();
-      ctx.lineWidth = isBeamReady || isBeamFiring ? 4 : 3;
+      ctx.lineWidth = (isChargeTheme || isBeamFiring || isNormalBeamReady) ? 4 : 3;
       if (gameState === 'RESULT') {
         ctx.strokeStyle = 'rgba(255, 200, 80, 0.85)';
+      } else if (isChargeCharging || isChargeFlying) {
+        ctx.strokeStyle = 'rgba(120, 235, 255, 0.96)';
+      } else if (isChargeReady) {
+        const pulse = 0.58 + 0.42 * Math.sin(nowSec * 9.0);
+        ctx.strokeStyle = `rgba(100, 220, 255, ${pulse.toFixed(2)})`;
       } else if (isBeamFiring) {
         ctx.strokeStyle = 'rgba(255, 90, 245, 0.92)';
-      } else if (isBeamReady) {
-        const pulse = 0.55 + 0.45 * Math.sin(nowSec * 9.0);
-        ctx.strokeStyle = `rgba(255, 110, 235, ${pulse.toFixed(2)})`;
+      } else if (isNormalBeamReady) {
+        const pulse = 0.55 + 0.35 * Math.sin(nowSec * 7.0);
+        ctx.strokeStyle = `rgba(230, 105, 245, ${pulse.toFixed(2)})`;
       } else {
         ctx.strokeStyle = 'rgba(110, 175, 255, 0.42)';
       }
@@ -1438,8 +1789,8 @@
         ctx.fillText('トリガーで開始', W * 0.5, 342);
 
         ctx.fillStyle = 'rgba(175, 195, 230, 0.82)';
-        ctx.font = '500 23px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('両腕で街を薙ぎ払い、ゲージMAXで巨神兵ビーム！ 45秒タイムアタック', W * 0.5, 420);
+        ctx.font = '500 22px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('両腕で街を薙ぎ払い、通常ビーム＆100%貯め撃ちで街を更地に！ 45秒タイムアタック', W * 0.5, 420);
       } else if (gameState === 'PLAYING') {
         // Vertical divider in upper telemetry band
         ctx.strokeStyle = 'rgba(130, 165, 220, 0.28)';
@@ -1496,7 +1847,7 @@
         ctx.font = '600 24px "Hiragino Kaku Gothic ProN", sans-serif';
         ctx.fillText(`崩壊率 ${pct}%`, 678, 298);
 
-        // Bottom band: Giant God Warrior Beam Gauge
+        // Bottom band: Giant God Warrior Beam / Charge Shot Gauge
         const barX = 56;
         const barY = 414;
         const barW = W - 112;
@@ -1505,12 +1856,34 @@
 
         // Gauge header row
         ctx.textAlign = 'left';
-        ctx.fillStyle = isBeamReady || isBeamFiring ? '#ff99ff' : '#9ab4e2';
-        ctx.font = '800 24px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
-        ctx.fillText('BEAM GAUGE（巨神兵ビーム）', barX, 384);
+        if (isChargeTheme) {
+          ctx.fillStyle = '#9beeff';
+          ctx.font = '800 23px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText('BEAM GAUGE', barX, 384);
+        } else {
+          ctx.fillStyle = (isBeamFiring || isNormalBeamReady) ? '#ff99ff' : '#9ab4e2';
+          ctx.font = '800 22px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText('BEAM GAUGE（巨神兵ビーム）', barX, 384);
+        }
 
         ctx.textAlign = 'right';
-        if (isBeamFiring) {
+        if (isChargeCharging) {
+          const flash = 0.78 + 0.22 * Math.sin(nowSec * 24.0);
+          ctx.fillStyle = `rgba(215, 250, 255, ${flash.toFixed(2)})`;
+          ctx.shadowColor = 'rgba(60, 210, 255, 0.95)';
+          ctx.shadowBlur = 18;
+          ctx.font = '900 27px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText('⚡ チャージ中... トリガーを離して発射！', barX + barW, 384);
+          ctx.shadowBlur = 0;
+        } else if (isChargeFlying) {
+          const flash = 0.75 + 0.25 * Math.sin(nowSec * 30.0);
+          ctx.fillStyle = `rgba(235, 252, 255, ${flash.toFixed(2)})`;
+          ctx.shadowColor = 'rgba(70, 215, 255, 0.98)';
+          ctx.shadowBlur = 20;
+          ctx.font = '900 28px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText('💥 CHARGE SHOT!!', barX + barW, 384);
+          ctx.shadowBlur = 0;
+        } else if (isBeamFiring) {
           const flash = 0.75 + 0.25 * Math.sin(nowSec * 28.0);
           ctx.fillStyle = `rgba(255, 235, 255, ${flash.toFixed(2)})`;
           ctx.shadowColor = 'rgba(255, 60, 240, 0.95)';
@@ -1518,13 +1891,21 @@
           ctx.font = '900 28px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
           ctx.fillText(`⚡ FIRING!!  ${Math.ceil(beamGauge)}%`, barX + barW, 384);
           ctx.shadowBlur = 0;
-        } else if (isBeamReady) {
-          const readyBlink = Math.sin(nowSec * 11.0) > -0.15;
-          ctx.fillStyle = readyBlink ? '#fff282' : '#ff66ee';
-          ctx.shadowColor = readyBlink ? 'rgba(255, 220, 80, 0.95)' : 'rgba(255, 50, 220, 0.95)';
+        } else if (isChargeReady) {
+          const readyBlink = Math.sin(nowSec * 10.0) > -0.2;
+          ctx.fillStyle = readyBlink ? '#ffffff' : '#80e5ff';
+          ctx.shadowColor = 'rgba(70, 215, 255, 0.95)';
           ctx.shadowBlur = 20;
-          ctx.font = '900 29px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText('★ BEAM READY! トリガー長押しで発射 ★', barX + barW, 384);
+          ctx.font = '900 24px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText('貯め撃ちREADY：トリガーを押して構え、離して発射', barX + barW, 384);
+          ctx.shadowBlur = 0;
+        } else if (isNormalBeamReady) {
+          const readyBlink = Math.sin(nowSec * 9.0) > -0.2;
+          ctx.fillStyle = readyBlink ? '#fff282' : '#ff66ee';
+          ctx.shadowColor = readyBlink ? 'rgba(255, 220, 80, 0.85)' : 'rgba(255, 50, 220, 0.85)';
+          ctx.shadowBlur = 16;
+          ctx.font = '900 24px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText(`★ BEAM READY! トリガー長押しで発射  ${Math.floor(beamGauge)}%`, barX + barW, 384);
           ctx.shadowBlur = 0;
         } else {
           ctx.fillStyle = '#b4c9f0';
@@ -1537,9 +1918,11 @@
         ctx.fillStyle = 'rgba(12, 16, 30, 0.92)';
         ctx.fill();
         ctx.lineWidth = 2.5;
-        ctx.strokeStyle = isBeamReady || isBeamFiring
-          ? 'rgba(255, 120, 245, 0.9)'
-          : 'rgba(110, 150, 220, 0.45)';
+        ctx.strokeStyle = isChargeTheme
+          ? 'rgba(125, 235, 255, 0.95)'
+          : ((isBeamFiring || isNormalBeamReady)
+            ? 'rgba(255, 120, 245, 0.9)'
+            : 'rgba(110, 150, 220, 0.45)');
         ctx.stroke();
 
         // Bar fill
@@ -1549,25 +1932,25 @@
           drawRoundRect(ctx, barX + innerPad, barY + innerPad, fillW, barH - innerPad * 2, 10);
 
           const grad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
-          if (isBeamFiring) {
+          if (isChargeTheme) {
+            const wave = 0.5 + 0.5 * Math.sin(nowSec * 10.0);
+            grad.addColorStop(0, wave > 0.5 ? '#1b8cff' : '#35b8ff');
+            grad.addColorStop(0.5, wave > 0.5 ? '#8ceeff' : '#c8f8ff');
+            grad.addColorStop(1, '#ffffff');
+            ctx.shadowColor = 'rgba(85, 220, 255, 0.95)';
+            ctx.shadowBlur = 22;
+          } else if (isBeamFiring) {
             grad.addColorStop(0, '#9c27ff');
             grad.addColorStop(0.55, '#ff3ee8');
             grad.addColorStop(1, '#ffffff');
             ctx.shadowColor = 'rgba(255, 60, 235, 0.9)';
             ctx.shadowBlur = 20;
-          } else if (isBeamReady) {
-            const wave = 0.5 + 0.5 * Math.sin(nowSec * 10.0);
-            grad.addColorStop(0, wave > 0.5 ? '#ff24c8' : '#b224ff');
-            grad.addColorStop(0.5, wave > 0.5 ? '#ffdd55' : '#ff55ee');
-            grad.addColorStop(1, '#ffffff');
-            ctx.shadowColor = 'rgba(255, 90, 235, 0.95)';
-            ctx.shadowBlur = 22;
           } else {
             grad.addColorStop(0, '#2a6fff');
             grad.addColorStop(0.65, '#7e48ff');
-            grad.addColorStop(1, '#c956ff');
-            ctx.shadowColor = 'rgba(130, 80, 255, 0.5)';
-            ctx.shadowBlur = 10;
+            grad.addColorStop(1, '#d856ff');
+            ctx.shadowColor = 'rgba(165, 80, 255, 0.65)';
+            ctx.shadowBlur = 12;
           }
           ctx.fillStyle = grad;
           ctx.fill();
@@ -1585,12 +1968,17 @@
           ctx.stroke();
         }
 
-        // Centered bold "BEAM READY" flash inside full bar
+        // Centered bold status flash inside full bar
         ctx.textAlign = 'center';
-        if (isBeamReady && Math.sin(nowSec * 12.0) > -0.25) {
-          ctx.fillStyle = '#1b0524';
+        if (isChargeCharging) {
+          const pctCharge = Math.min(100, Math.round((chargeShot.chargeTime / CHARGE_GROW_TIME) * 100));
+          ctx.fillStyle = '#041c36';
+          ctx.font = '900 26px "Segoe UI", sans-serif';
+          ctx.fillText(`CHARGING ${pctCharge}%`, barX + barW * 0.5, barY + barH * 0.5 + 1);
+        } else if (isChargeReady && Math.sin(nowSec * 11.0) > -0.25) {
+          ctx.fillStyle = '#041c36';
           ctx.font = '900 28px "Segoe UI", sans-serif';
-          ctx.fillText('BEAM READY', barX + barW * 0.5, barY + barH * 0.5 + 1);
+          ctx.fillText('CHARGE SHOT READY', barX + barW * 0.5, barY + barH * 0.5 + 1);
         }
       } else {
         // RESULT state: quiet aftermath with giant final damage display
@@ -1731,13 +2119,22 @@
         if (beam.active && beam.sourceType === 'vr' && beam.hand === hand) {
           stopBeam();
         }
+        if (chargeShot.state === 'CHARGING' && chargeShot.sourceType === 'vr' && chargeShot.hand === hand) {
+          cancelChargeShot();
+        } else if (chargeShot.state === 'FLYING' && chargeShot.sourceType === 'vr' && chargeShot.hand === hand) {
+          chargeShot.hand = null;
+        }
       });
       controller.addEventListener('selectstart', () => {
         sound.unlock();
         hand.triggerHeld = true;
         if (gameState === 'PLAYING') {
-          if (!beam.active && beamGauge >= 100) {
-            startBeam('vr', hand);
+          if (!isEnergyAttackBusy()) {
+            if (beamGauge >= 100) {
+              startChargeShot('vr', hand);
+            } else if (beamGauge >= BEAM_MIN_GAUGE) {
+              startBeam('vr', hand);
+            }
           }
         } else {
           handleTriggerAction();
@@ -1747,6 +2144,8 @@
         hand.triggerHeld = false;
         if (beam.active && beam.sourceType === 'vr' && beam.hand === hand) {
           stopBeam();
+        } else if (chargeShot.state === 'CHARGING' && chargeShot.sourceType === 'vr' && chargeShot.hand === hand) {
+          releaseChargeShot();
         }
       });
       controller.addEventListener('squeezestart', () => {
@@ -1896,7 +2295,7 @@
     const redHotColor = new THREE.Color();
 
     function startBeam(sourceType, handRef) {
-      if (beam.active || gameState !== 'PLAYING' || beamGauge < 100) return;
+      if (isEnergyAttackBusy() || gameState !== 'PLAYING' || beamGauge < BEAM_MIN_GAUGE || beamGauge >= 100) return;
       beam.active = true;
       beam.sourceType = sourceType;
       beam.hand = handRef;
@@ -1934,6 +2333,341 @@
       hudNeedsRedraw = true;
     }
 
+    // =========================================================================
+    // Charge Shot (100% MAX Blue-White Energy Sphere, Tail, Shockwaves, Blast)
+    // =========================================================================
+    const chargeEnergyTex = createChargeEnergyTexture();
+    const chargeGroup = new THREE.Group();
+    chargeGroup.visible = false;
+    scene.add(chargeGroup);
+
+    const chargeSphereGeo = new THREE.IcosahedronGeometry(1, 2);
+    const chargeCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.99,
+      depthWrite: false
+    });
+    const chargeCoreMesh = new THREE.Mesh(chargeSphereGeo, chargeCoreMat);
+    chargeCoreMesh.frustumCulled = false;
+    chargeGroup.add(chargeCoreMesh);
+
+    const chargeInnerGlowMat = new THREE.MeshBasicMaterial({
+      color: 0x8ef2ff,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const chargeInnerGlowMesh = new THREE.Mesh(chargeSphereGeo, chargeInnerGlowMat);
+    chargeInnerGlowMesh.frustumCulled = false;
+    chargeGroup.add(chargeInnerGlowMesh);
+
+    const chargeOuterHaloMat = new THREE.MeshBasicMaterial({
+      color: 0x2699ff,
+      map: chargeEnergyTex,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const chargeOuterHaloMesh = new THREE.Mesh(chargeSphereGeo, chargeOuterHaloMat);
+    chargeOuterHaloMesh.frustumCulled = false;
+    chargeGroup.add(chargeOuterHaloMesh);
+
+    // Trailing energy tail (points along +Z behind the -Z forward orb)
+    const chargeTailGroup = new THREE.Group();
+    chargeTailGroup.visible = false;
+    chargeGroup.add(chargeTailGroup);
+
+    const chargeTailCoreGeo = new THREE.CylinderGeometry(0.06, 0.85, 1, 12, 1, true);
+    chargeTailCoreGeo.rotateX(Math.PI * 0.5);
+    chargeTailCoreGeo.translate(0, 0, 0.5);
+    const chargeTailCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xf0fcff,
+      transparent: true,
+      opacity: 0.82,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const chargeTailCoreMesh = new THREE.Mesh(chargeTailCoreGeo, chargeTailCoreMat);
+    chargeTailCoreMesh.frustumCulled = false;
+    chargeTailGroup.add(chargeTailCoreMesh);
+
+    const chargeTailOuterGeo = new THREE.CylinderGeometry(0.03, 1.32, 1, 14, 1, true);
+    chargeTailOuterGeo.rotateX(Math.PI * 0.5);
+    chargeTailOuterGeo.translate(0, 0, 0.5);
+    const chargeTailOuterMat = new THREE.MeshBasicMaterial({
+      color: 0x4ccbff,
+      map: chargeEnergyTex,
+      transparent: true,
+      opacity: 0.58,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const chargeTailOuterMesh = new THREE.Mesh(chargeTailOuterGeo, chargeTailOuterMat);
+    chargeTailOuterMesh.frustumCulled = false;
+    chargeTailGroup.add(chargeTailOuterMesh);
+
+    // Dynamic lights for Charge Shot orb & blast flashes
+    const chargeLight = new THREE.PointLight(0x66ddff, 0, 3.2, 1.3);
+    chargeLight.visible = false;
+    scene.add(chargeLight);
+
+    const blastFlashLight = new THREE.PointLight(0xdcf6ff, 0, 4.2, 1.25);
+    blastFlashLight.visible = false;
+    scene.add(blastFlashLight);
+    let blastFlashIntensity = 0;
+
+    // Pooled blue-white luminous cube particles (charge convergence + flight tail + final burst)
+    const chargeParticleMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      blending: THREE.AdditiveBlending,
+      transparent: true,
+      depthWrite: false
+    });
+    const chargeParticleMesh = new THREE.InstancedMesh(sparkGeo, chargeParticleMat, MAX_CHARGE_PARTICLES);
+    chargeParticleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    chargeParticleMesh.frustumCulled = false;
+    scene.add(chargeParticleMesh);
+
+    const chargeParticlePalette = [0xffffff, 0xd8f8ff, 0x72e2ff, 0x2a9eff];
+    const chargeParticlePool = [];
+    for (let i = 0; i < MAX_CHARGE_PARTICLES; i++) {
+      chargeParticlePool.push({
+        active: false,
+        pos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        size: 0.01,
+        life: 0,
+        maxLife: 0.3
+      });
+      tmpColor.setHex(chargeParticlePalette[i % chargeParticlePalette.length]);
+      chargeParticleMesh.setColorAt(i, tmpColor);
+    }
+    if (chargeParticleMesh.instanceColor) chargeParticleMesh.instanceColor.needsUpdate = true;
+    let chargeParticleCursor = 0;
+
+    // Pooled expanding shockwave rings (1 draw call via AdditiveBlending color fade)
+    const shockwaveGeo = new THREE.TorusGeometry(1, 0.085, 8, 28);
+    const shockwaveMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const shockwaveMesh = new THREE.InstancedMesh(shockwaveGeo, shockwaveMat, MAX_SHOCKWAVES);
+    shockwaveMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    shockwaveMesh.frustumCulled = false;
+    scene.add(shockwaveMesh);
+
+    const shockwavePool = [];
+    for (let i = 0; i < MAX_SHOCKWAVES; i++) {
+      shockwavePool.push({
+        active: false,
+        pos: new THREE.Vector3(),
+        quat: new THREE.Quaternion(),
+        startR: 0.03,
+        endR: 0.25,
+        life: 0,
+        maxLife: 0.28,
+        baseColor: new THREE.Color(0x99eeff)
+      });
+      shockwaveMesh.setColorAt(i, new THREE.Color(0, 0, 0));
+    }
+    if (shockwaveMesh.instanceColor) {
+      shockwaveMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      shockwaveMesh.instanceColor.needsUpdate = true;
+    }
+    let shockwaveCursor = 0;
+
+    const chargeTmpVec = new THREE.Vector3();
+    const chargeBlastCenter = new THREE.Vector3();
+    const shockColorTmp = new THREE.Color();
+    const UP_AXIS = new THREE.Vector3(0, 1, 0);
+
+    function spawnChargeParticle(x, y, z, vx, vy, vz, size, maxLife) {
+      const p = chargeParticlePool[chargeParticleCursor];
+      chargeParticleCursor = (chargeParticleCursor + 1) % MAX_CHARGE_PARTICLES;
+      p.active = true;
+      p.pos.set(x, y, z);
+      p.vel.set(vx, vy, vz);
+      p.size = size;
+      p.maxLife = maxLife;
+      p.life = maxLife;
+    }
+
+    function spawnShockwave(pos, normalDir, startR, endR, maxLife, colorHex) {
+      const sw = shockwavePool[shockwaveCursor];
+      shockwaveCursor = (shockwaveCursor + 1) % MAX_SHOCKWAVES;
+      sw.active = true;
+      sw.pos.copy(pos);
+      if (normalDir && normalDir.lengthSq() > 1e-6) {
+        chargeTmpVec.copy(normalDir).normalize();
+        sw.quat.setFromUnitVectors(NEG_Z, chargeTmpVec);
+      } else {
+        sw.quat.setFromUnitVectors(NEG_Z, UP_AXIS);
+      }
+      sw.startR = startR;
+      sw.endR = endR;
+      sw.maxLife = maxLife;
+      sw.life = maxLife;
+      sw.baseColor.setHex(colorHex);
+    }
+
+    function clearChargeEffects() {
+      const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
+      for (let i = 0; i < MAX_CHARGE_PARTICLES; i++) {
+        chargeParticlePool[i].active = false;
+        chargeParticleMesh.setMatrixAt(i, zeroMat);
+      }
+      chargeParticleMesh.instanceMatrix.needsUpdate = true;
+
+      for (let i = 0; i < MAX_SHOCKWAVES; i++) {
+        shockwavePool[i].active = false;
+        shockwaveMesh.setMatrixAt(i, zeroMat);
+        shockwaveMesh.setColorAt(i, shockColorTmp.setRGB(0, 0, 0));
+      }
+      shockwaveMesh.instanceMatrix.needsUpdate = true;
+      if (shockwaveMesh.instanceColor) shockwaveMesh.instanceColor.needsUpdate = true;
+
+      blastFlashIntensity = 0;
+      blastFlashLight.intensity = 0;
+      blastFlashLight.visible = false;
+    }
+
+    function computeChargeOriginAndDir(sourceType, handRef, outOrigin, outDir) {
+      if (sourceType === 'vr' && handRef) {
+        handRef.controller.getWorldPosition(outOrigin);
+        handRef.controller.getWorldQuaternion(beamTmpQuat);
+        outDir.copy(NEG_Z).applyQuaternion(beamTmpQuat).normalize();
+        // Position orb clearly in front of the fist knuckles
+        outOrigin.addScaledVector(outDir, 0.115);
+      } else {
+        // Desktop preview: hold orb slightly below center, fire straight through screen center
+        camera.getWorldPosition(beamTmpPos);
+        camera.getWorldDirection(outDir);
+        beamTmpUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+        outOrigin.copy(beamTmpPos).addScaledVector(beamTmpUp, -0.11).addScaledVector(outDir, 0.34);
+        beamTmpTarget.copy(beamTmpPos).addScaledVector(outDir, 1.15);
+        outDir.subVectors(beamTmpTarget, outOrigin).normalize();
+      }
+    }
+
+    function startChargeShot(sourceType, handRef) {
+      if (isEnergyAttackBusy() || gameState !== 'PLAYING' || beamGauge < 100) return;
+      chargeShot.state = 'CHARGING';
+      chargeShot.sourceType = sourceType;
+      chargeShot.hand = handRef;
+      chargeShot.chargeTime = 0;
+      chargeShot.traveled = 0;
+      chargeShot.lastShockwaveDist = -1;
+      chargeShot.particleAcc = 0;
+
+      desktopFist.active = false;
+      desktopFist.mesh.visible = false;
+
+      computeChargeOriginAndDir(sourceType, handRef, chargeShot.pos, chargeShot.dir);
+      chargeShot.prevPos.copy(chargeShot.pos);
+
+      chargeGroup.position.copy(chargeShot.pos);
+      chargeGroup.quaternion.setFromUnitVectors(NEG_Z, chargeShot.dir);
+      chargeGroup.visible = true;
+      chargeTailGroup.visible = false;
+      chargeLight.visible = true;
+      chargeLight.position.copy(chargeShot.pos);
+      chargeLight.intensity = 0.8;
+
+      sound.startChargeSound();
+      hudNeedsRedraw = true;
+    }
+
+    function cancelChargeShot() {
+      if (chargeShot.state !== 'CHARGING') return;
+      chargeShot.state = 'IDLE';
+      chargeShot.sourceType = null;
+      chargeShot.hand = null;
+      chargeShot.chargeTime = 0;
+      chargeGroup.visible = false;
+      chargeTailGroup.visible = false;
+      chargeLight.visible = false;
+      chargeLight.intensity = 0;
+      sound.stopChargeSound();
+      hudNeedsRedraw = true;
+    }
+
+    function releaseChargeShot() {
+      if (chargeShot.state !== 'CHARGING') return;
+
+      sound.stopChargeSound();
+      computeChargeOriginAndDir(chargeShot.sourceType, chargeShot.hand, chargeShot.pos, chargeShot.dir);
+      chargeShot.prevPos.copy(chargeShot.pos);
+      chargeShot.traveled = 0;
+      chargeShot.lastShockwaveDist = -1;
+      chargeShot.particleAcc = 0;
+      chargeShot.state = 'FLYING';
+
+      // Gauge drops 100 -> 0 at the exact moment of firing
+      beamGauge = 0;
+      beamReadyPlayed = false;
+
+      for (let i = 0; i < blocks.length; i++) {
+        blocks[i].chargeBlasted = false;
+      }
+
+      chargeGroup.position.copy(chargeShot.pos);
+      chargeGroup.quaternion.setFromUnitVectors(NEG_Z, chargeShot.dir);
+      chargeGroup.visible = true;
+      chargeTailGroup.visible = true;
+      chargeLight.visible = true;
+
+      // Launch muzzle flash, shockwave ring, and cyan-white particle burst
+      blastFlashLight.position.copy(chargeShot.pos);
+      blastFlashLight.color.setHex(0x88e8ff);
+      blastFlashLight.visible = true;
+      blastFlashIntensity = 4.6;
+
+      spawnShockwave(chargeShot.pos, chargeShot.dir, 0.025, 0.22, 0.22, 0xb8f4ff);
+      for (let i = 0; i < 18; i++) {
+        spawnChargeParticle(
+          chargeShot.pos.x + (Math.random() - 0.5) * 0.04,
+          chargeShot.pos.y + (Math.random() - 0.5) * 0.04,
+          chargeShot.pos.z + (Math.random() - 0.5) * 0.04,
+          -chargeShot.dir.x * (0.8 + Math.random() * 1.4) + (Math.random() - 0.5) * 1.6,
+          -chargeShot.dir.y * (0.8 + Math.random() * 1.4) + (Math.random() - 0.5) * 1.6,
+          -chargeShot.dir.z * (0.8 + Math.random() * 1.4) + (Math.random() - 0.5) * 1.6,
+          0.008 + Math.random() * 0.011,
+          0.18 + Math.random() * 0.22
+        );
+      }
+
+      sound.playChargeLaunch();
+      if (chargeShot.sourceType === 'vr' && chargeShot.hand) {
+        pulseHandHaptics(chargeShot.hand, 1.0, 145, 0);
+      }
+      hudNeedsRedraw = true;
+    }
+
+    function resetChargeShot() {
+      sound.stopChargeSound();
+      chargeShot.state = 'IDLE';
+      chargeShot.sourceType = null;
+      chargeShot.hand = null;
+      chargeShot.chargeTime = 0;
+      chargeShot.traveled = 0;
+      chargeShot.lastShockwaveDist = -1;
+      chargeShot.particleAcc = 0;
+      chargeGroup.visible = false;
+      chargeTailGroup.visible = false;
+      chargeLight.visible = false;
+      chargeLight.intensity = 0;
+      clearChargeEffects();
+    }
+
     function registerBlockBroken(b, fromBeam = false) {
       if (b.broken) return;
       b.broken = true;
@@ -1942,7 +2676,7 @@
       hudPulse = 1.0;
       hudNeedsRedraw = true;
 
-      if (gameState === 'PLAYING' && !beam.active && !fromBeam) {
+      if (gameState === 'PLAYING' && !beam.active && chargeShot.state !== 'CHARGING' && !fromBeam) {
         const prevGauge = beamGauge;
         beamGauge = Math.min(100, beamGauge + BEAM_GAUGE_PER_BLOCK);
         if (prevGauge < 100 && beamGauge >= 100 && !beamReadyPlayed) {
@@ -1989,6 +2723,7 @@
 
     function resetCity() {
       stopBeam();
+      resetChargeShot();
 
       for (let i = 0; i < buildings.length; i++) {
         buildings[i].cutCooldown = 0;
@@ -2016,6 +2751,7 @@
         b.beamStayTime = 0;
         b.beamTouchedThisFrame = false;
         b.beamAffected = false;
+        b.chargeBlasted = false;
         syncBlockMatrix(b);
         blockMeshes[b.variant].setColorAt(b.instId, WHITE_COLOR);
       }
@@ -2039,6 +2775,9 @@
     function resetToTitle(handRef = null) {
       desktopFist.active = false;
       desktopFist.mesh.visible = false;
+      if (isPointerDown) {
+        pointerMode = 'cancelled';
+      }
       resetCity();
       gameState = 'TITLE';
       resetHoldProgress = 0;
@@ -2072,7 +2811,7 @@
     // =========================================================================
     // Lightweight Custom Destruction Physics
     // =========================================================================
-    function wakeBlock(block, impX, impY, impZ, angX, angY, angZ, dominoDepth, cascadeUp, fromBeam = false) {
+    function wakeBlock(block, impX, impY, impZ, angX, angY, angZ, dominoDepth, cascadeUp, fromBeam = false, maxSpd = 2.8) {
       const wasSleeping = block.sleeping;
       block.sleeping = false;
       block.bounced = false;
@@ -2088,7 +2827,6 @@
       block.vel.z += impZ;
 
       // Cap extreme speeds so blocks stay visually readable and weighty
-      const maxSpd = 2.8;
       const spdSq = block.vel.lengthSq();
       if (spdSq > maxSpd * maxSpd) {
         block.vel.multiplyScalar(maxSpd / Math.sqrt(spdSq));
@@ -2413,10 +3151,17 @@
     }
 
     function updateBeam(dt, nowSec) {
-      // Diegetic cue on kaiju fists when BEAM READY or firing
-      if (gameState === 'PLAYING' && (beam.active || beamGauge >= 100)) {
-        const pulse = 0.5 + 0.5 * Math.sin(nowSec * (beam.active ? 28 : 10));
+      // Diegetic cue on kaiju fists: cyan-white for 100% Charge Shot, magenta for Normal Beam
+      if (gameState === 'PLAYING' && (chargeShot.state !== 'IDLE' || beamGauge >= 100)) {
+        const freq = chargeShot.state === 'CHARGING' ? 22 : (chargeShot.state === 'FLYING' ? 28 : 10);
+        const pulse = 0.5 + 0.5 * Math.sin(nowSec * freq);
+        fistTrimMat.color.setRGB(0.35 + pulse * 0.65, 0.85 + pulse * 0.15, 1.0);
+      } else if (gameState === 'PLAYING' && beam.active) {
+        const pulse = 0.5 + 0.5 * Math.sin(nowSec * 28);
         fistTrimMat.color.setRGB(1.0, 0.25 + pulse * 0.65, 0.85 + pulse * 0.15);
+      } else if (gameState === 'PLAYING' && beamGauge >= BEAM_MIN_GAUGE) {
+        const pulse = 0.5 + 0.5 * Math.sin(nowSec * 7);
+        fistTrimMat.color.setRGB(0.85 + pulse * 0.15, 0.30 + pulse * 0.25, 0.90 + pulse * 0.10);
       } else {
         fistTrimMat.color.setHex(0xff9933);
       }
@@ -2432,7 +3177,7 @@
         return;
       }
 
-      // Drain gauge (~2.5s for 100 -> 0%)
+      // Drain gauge (~20%/s; ~5.0s for 100 -> 0%)
       beamGauge = Math.max(0, beamGauge - BEAM_DRAIN_RATE * dt);
       if (beamGauge <= 0) {
         beamGauge = 0;
@@ -2847,6 +3592,350 @@
     }
 
     // =========================================================================
+    // Charge Shot Update, Piercing Path Blast & Final Detonation
+    // =========================================================================
+    const blastHitSum = new THREE.Vector3();
+    const blastSootColor = new THREE.Color(0.74, 0.76, 0.80);
+
+    function blastBlocksAlongSegment(segA, segB, radius, isFinal) {
+      const rSq = radius * radius;
+      let hitCount = 0;
+      let colDirtyA = false;
+      let colDirtyB = false;
+      let matDirtyA = false;
+      let matDirtyB = false;
+      blastHitSum.set(0, 0, 0);
+
+      for (let i = 0; i < blocks.length; i++) {
+        const b = blocks[i];
+        if (b.outOfBounds || b.chargeBlasted) continue;
+
+        closestPointOnSegment(segA, segB, b.pos, chargeBlastCenter);
+        const dx = b.pos.x - chargeBlastCenter.x;
+        const dy = b.pos.y - chargeBlastCenter.y;
+        const dz = b.pos.z - chargeBlastCenter.z;
+        const distSq = dx * dx + dy * dy + dz * dz;
+        if (distSq > rSq) continue;
+
+        b.chargeBlasted = true;
+        b.redHot = false;
+        b.redHotTimer = 0;
+        b.cutGlow = 0;
+        b.cutFace = 0;
+        b.charCool = 0;
+        b.beamExploded = true;
+
+        // Strong radial direction away from blast center (never red-hot / molten)
+        let rx, ry, rz;
+        if (distSq > 1e-5) {
+          const invD = 1 / Math.sqrt(distSq);
+          rx = dx * invD;
+          ry = dy * invD;
+          rz = dz * invD;
+        } else {
+          const angle = Math.random() * Math.PI * 2;
+          rx = Math.cos(angle);
+          ry = 0.65;
+          rz = Math.sin(angle);
+        }
+
+        const blastMag = (isFinal ? 3.5 : 2.9) + Math.random() * 1.15;
+        const impX = rx * blastMag + chargeShot.dir.x * 0.85 + (Math.random() - 0.5) * 0.9;
+        const impY = Math.max(1.15, ry * blastMag * 0.7 + 1.15 + Math.random() * 0.75);
+        const impZ = rz * blastMag + chargeShot.dir.z * 0.85 + (Math.random() - 0.5) * 0.9;
+        const angX = (Math.random() - 0.5) * 22;
+        const angY = (Math.random() - 0.5) * 22;
+        const angZ = (Math.random() - 0.5) * 22;
+
+        // dominoDepth = DOMINO_MAX_DEPTH keeps destruction strictly inside the blast corridor (+ upper floors of hit building)
+        wakeBlock(b, impX, impY, impZ, angX, angY, angZ, DOMINO_MAX_DEPTH, true, true, 4.6);
+        registerBlockBroken(b, true);
+        spawnBlastBurst(b.pos, chargeBlastCenter, isFinal ? 1.45 : 1.0);
+
+        blockMeshes[b.variant].setColorAt(b.instId, blastSootColor);
+        syncBlockMatrix(b);
+        if (b.variant === 0) { colDirtyA = true; matDirtyA = true; }
+        else { colDirtyB = true; matDirtyB = true; }
+
+        blastHitSum.add(b.pos);
+        hitCount++;
+      }
+
+      if (colDirtyA && blockMeshes[0].instanceColor) blockMeshes[0].instanceColor.needsUpdate = true;
+      if (colDirtyB && blockMeshes[1].instanceColor) blockMeshes[1].instanceColor.needsUpdate = true;
+      if (matDirtyA) blockMeshes[0].instanceMatrix.needsUpdate = true;
+      if (matDirtyB) blockMeshes[1].instanceMatrix.needsUpdate = true;
+
+      if (hitCount > 0) {
+        blastHitSum.multiplyScalar(1 / hitCount);
+      }
+      return hitCount;
+    }
+
+    function updateChargeShot(dt, nowSec) {
+      if (chargeShot.state === 'IDLE') return;
+
+      if (gameState !== 'PLAYING') {
+        resetChargeShot();
+        return;
+      }
+
+      if (chargeShot.state === 'CHARGING') {
+        if (chargeShot.sourceType === 'vr' && (!chargeShot.hand || !chargeShot.hand.connected || !chargeShot.hand.triggerHeld)) {
+          if (chargeShot.hand && chargeShot.hand.connected && !chargeShot.hand.triggerHeld) {
+            releaseChargeShot();
+          } else {
+            cancelChargeShot();
+          }
+          return;
+        }
+
+        chargeShot.chargeTime += dt;
+        computeChargeOriginAndDir(chargeShot.sourceType, chargeShot.hand, chargeShot.pos, chargeShot.dir);
+
+        const chargeFrac = Math.min(1, chargeShot.chargeTime / CHARGE_GROW_TIME);
+        const swellEase = 1 - Math.pow(1 - chargeFrac, 2.2);
+        const baseR = CHARGE_ORB_MIN_R + (CHARGE_ORB_MAX_R - CHARGE_ORB_MIN_R) * swellEase;
+        const pulse = 1.0 + Math.sin(nowSec * (26 + chargeFrac * 24)) * (0.06 + chargeFrac * 0.05);
+
+        chargeGroup.position.copy(chargeShot.pos);
+        chargeGroup.quaternion.setFromUnitVectors(NEG_Z, chargeShot.dir);
+
+        const coreR = baseR * 0.64 * pulse;
+        const innerR = baseR * 0.94 * (1.0 + (Math.random() - 0.5) * 0.09);
+        const outerR = baseR * 1.24 * (1.0 + (Math.random() - 0.5) * 0.14);
+
+        chargeCoreMesh.scale.set(coreR, coreR, coreR);
+        chargeInnerGlowMesh.scale.set(innerR, innerR, innerR);
+        chargeOuterHaloMesh.scale.set(outerR, outerR, outerR);
+        chargeOuterHaloMesh.rotation.set(nowSec * 6.5, nowSec * 9.0, nowSec * 4.5);
+        chargeEnergyTex.offset.y = ((chargeEnergyTex.offset.y + dt * 3.8) % 1 + 1) % 1;
+
+        chargeLight.position.copy(chargeShot.pos);
+        chargeLight.intensity = 0.85 + chargeFrac * 2.2 + (Math.random() - 0.5) * 0.3;
+
+        // Swirl blue-white energy particles inward into the charging orb
+        chargeShot.particleAcc += dt * (28 + chargeFrac * 42);
+        while (chargeShot.particleAcc >= 1) {
+          chargeShot.particleAcc -= 1;
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.acos(2 * Math.random() - 1);
+          const dist = baseR * (2.4 + Math.random() * 2.2);
+          const ox = Math.sin(phi) * Math.cos(theta) * dist;
+          const oy = Math.cos(phi) * dist;
+          const oz = Math.sin(phi) * Math.sin(theta) * dist;
+          const life = 0.14 + Math.random() * 0.12;
+          spawnChargeParticle(
+            chargeShot.pos.x + ox,
+            chargeShot.pos.y + oy,
+            chargeShot.pos.z + oz,
+            -ox / life,
+            -oy / life,
+            -oz / life,
+            0.005 + Math.random() * 0.006,
+            life
+          );
+        }
+
+        // Small pulsing haptic vibration in the charging hand
+        if (chargeShot.sourceType === 'vr' && chargeShot.hand) {
+          pulseHandHaptics(chargeShot.hand, 0.22 + chargeFrac * 0.28, 30, 72);
+        }
+        return;
+      }
+
+      if (chargeShot.state === 'FLYING') {
+        chargeShot.prevPos.copy(chargeShot.pos);
+        const remain = CHARGE_SHOT_RANGE - chargeShot.traveled;
+        const step = Math.min(CHARGE_SHOT_SPEED * dt, remain);
+        chargeShot.pos.addScaledVector(chargeShot.dir, step);
+        chargeShot.traveled += step;
+
+        // Update sphere + white-cyan trailing tail visuals
+        chargeGroup.position.copy(chargeShot.pos);
+        chargeGroup.quaternion.setFromUnitVectors(NEG_Z, chargeShot.dir);
+
+        const r = CHARGE_FLY_R * (0.96 + 0.08 * Math.sin(nowSec * 70));
+        chargeCoreMesh.scale.set(r * 0.68, r * 0.68, r * 0.68);
+        chargeInnerGlowMesh.scale.set(r * 1.0, r * 1.0, r * 1.0);
+        chargeOuterHaloMesh.scale.set(
+          r * (1.32 + (Math.random() - 0.5) * 0.14),
+          r * (1.32 + (Math.random() - 0.5) * 0.14),
+          r * 1.38
+        );
+        chargeOuterHaloMesh.rotation.set(nowSec * 12, nowSec * 15, nowSec * 8);
+
+        const tailLen = Math.min(0.52, 0.14 + chargeShot.traveled * 0.65);
+        chargeTailCoreMesh.scale.set(r * 0.72, r * 0.72, tailLen * 0.75);
+        chargeTailOuterMesh.scale.set(
+          r * (1.18 + (Math.random() - 0.5) * 0.15),
+          r * (1.18 + (Math.random() - 0.5) * 0.15),
+          tailLen
+        );
+        chargeTailOuterMesh.rotation.z = nowSec * 14;
+        chargeEnergyTex.offset.y = ((chargeEnergyTex.offset.y - dt * 7.5) % 1 + 1) % 1;
+
+        chargeLight.position.copy(chargeShot.pos);
+        chargeLight.intensity = 3.5 + (Math.random() - 0.5) * 0.6;
+
+        // Luminous white-cyan tail particles streaming backward behind the orb
+        chargeShot.particleAcc += dt * 110;
+        while (chargeShot.particleAcc >= 1) {
+          chargeShot.particleAcc -= 1;
+          const backOff = Math.random() * Math.min(0.14, step + 0.05);
+          spawnChargeParticle(
+            chargeShot.pos.x - chargeShot.dir.x * backOff + (Math.random() - 0.5) * 0.055,
+            chargeShot.pos.y - chargeShot.dir.y * backOff + (Math.random() - 0.5) * 0.055,
+            chargeShot.pos.z - chargeShot.dir.z * backOff + (Math.random() - 0.5) * 0.055,
+            -chargeShot.dir.x * (0.9 + Math.random() * 1.6) + (Math.random() - 0.5) * 0.55,
+            -chargeShot.dir.y * (0.9 + Math.random() * 1.6) + (Math.random() - 0.5) * 0.55,
+            -chargeShot.dir.z * (0.9 + Math.random() * 1.6) + (Math.random() - 0.5) * 0.55,
+            0.007 + Math.random() * 0.011,
+            0.14 + Math.random() * 0.18
+          );
+        }
+
+        // Piercing path-only blast check along swept segment (radius ~0.10m)
+        const hitCount = blastBlocksAlongSegment(chargeShot.prevPos, chargeShot.pos, CHARGE_BLAST_RADIUS, false);
+        if (hitCount > 0) {
+          blastFlashLight.position.copy(blastHitSum);
+          blastFlashLight.color.setHex(0xfff2d6);
+          blastFlashLight.visible = true;
+          blastFlashIntensity = Math.max(blastFlashIntensity, 6.2);
+
+          if (chargeShot.lastShockwaveDist < 0 || chargeShot.traveled - chargeShot.lastShockwaveDist >= 0.085) {
+            chargeShot.lastShockwaveDist = chargeShot.traveled;
+            spawnShockwave(blastHitSum, chargeShot.dir, 0.03, 0.24, 0.26, 0x99eeff);
+            spawnShockwave(blastHitSum, UP_AXIS, 0.03, 0.22, 0.28, 0xffe2a8);
+          }
+
+          sound.playChargeBlast(false);
+          if (chargeShot.sourceType === 'vr' && chargeShot.hand) {
+            pulseHandHaptics(chargeShot.hand, 0.88, 65, 45);
+          }
+        }
+
+        // End of range (~3.5m): grand final detonation and vanish
+        if (chargeShot.traveled >= CHARGE_SHOT_RANGE - 1e-4) {
+          blastBlocksAlongSegment(chargeShot.pos, chargeShot.pos, CHARGE_BLAST_RADIUS * 1.35, true);
+
+          // Intense final flash + layered expanding shockwave rings
+          blastFlashLight.position.copy(chargeShot.pos);
+          blastFlashLight.color.setHex(0xb8f2ff);
+          blastFlashLight.visible = true;
+          blastFlashIntensity = 10.5;
+
+          spawnShockwave(chargeShot.pos, chargeShot.dir, 0.04, 0.58, 0.42, 0xffffff);
+          spawnShockwave(chargeShot.pos, UP_AXIS, 0.05, 0.64, 0.48, 0x62d8ff);
+          chargeTmpVec.set(-chargeShot.dir.z, 0.25, chargeShot.dir.x);
+          spawnShockwave(chargeShot.pos, chargeTmpVec, 0.04, 0.52, 0.40, 0xffd28a);
+
+          spawnBlastBurst(chargeShot.pos, chargeShot.pos, 2.2);
+          for (let i = 0; i < 42; i++) {
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(2 * Math.random() - 1);
+            const spd = 1.4 + Math.random() * 3.4;
+            spawnChargeParticle(
+              chargeShot.pos.x + (Math.random() - 0.5) * 0.06,
+              chargeShot.pos.y + (Math.random() - 0.5) * 0.06,
+              chargeShot.pos.z + (Math.random() - 0.5) * 0.06,
+              Math.sin(phi) * Math.cos(theta) * spd,
+              Math.cos(phi) * spd,
+              Math.sin(phi) * Math.sin(theta) * spd,
+              0.011 + Math.random() * 0.016,
+              0.24 + Math.random() * 0.34
+            );
+          }
+
+          sound.playChargeBlast(true);
+          if (chargeShot.sourceType === 'vr' && chargeShot.hand) {
+            pulseHandHaptics(chargeShot.hand, 1.0, 180, 0);
+          }
+
+          chargeShot.state = 'IDLE';
+          chargeShot.sourceType = null;
+          chargeShot.hand = null;
+          chargeGroup.visible = false;
+          chargeTailGroup.visible = false;
+          chargeLight.visible = false;
+          chargeLight.intensity = 0;
+          hudNeedsRedraw = true;
+        }
+      }
+    }
+
+    function updateChargeEffects(dt) {
+      // Decay explosion flash point light
+      if (blastFlashIntensity > 0) {
+        blastFlashIntensity = Math.max(0, blastFlashIntensity - dt * 28.0);
+        blastFlashLight.intensity = blastFlashIntensity;
+        if (blastFlashIntensity <= 0.02) {
+          blastFlashIntensity = 0;
+          blastFlashLight.intensity = 0;
+          blastFlashLight.visible = false;
+        }
+      }
+
+      // Update blue-white charge/tail/explosion particles
+      let cpDirty = false;
+      for (let i = 0; i < MAX_CHARGE_PARTICLES; i++) {
+        const p = chargeParticlePool[i];
+        if (!p.active) continue;
+        cpDirty = true;
+        p.life -= dt;
+        if (p.life <= 0) {
+          p.active = false;
+          tmpMat.makeScale(0, 0, 0);
+          chargeParticleMesh.setMatrixAt(i, tmpMat);
+          continue;
+        }
+        p.pos.x += p.vel.x * dt;
+        p.pos.y += p.vel.y * dt;
+        p.pos.z += p.vel.z * dt;
+        const drag = Math.pow(0.28, dt);
+        p.vel.multiplyScalar(drag);
+
+        const ratio = p.life / p.maxLife;
+        const s = p.size * ratio;
+        tmpScale.set(s, s, s);
+        tmpMat.compose(p.pos, carQuatZ, tmpScale);
+        chargeParticleMesh.setMatrixAt(i, tmpMat);
+      }
+      if (cpDirty) chargeParticleMesh.instanceMatrix.needsUpdate = true;
+
+      // Update expanding shockwave rings
+      let swDirty = false;
+      for (let i = 0; i < MAX_SHOCKWAVES; i++) {
+        const sw = shockwavePool[i];
+        if (!sw.active) continue;
+        swDirty = true;
+        sw.life -= dt;
+        if (sw.life <= 0) {
+          sw.active = false;
+          tmpMat.makeScale(0, 0, 0);
+          shockwaveMesh.setMatrixAt(i, tmpMat);
+          shockwaveMesh.setColorAt(i, shockColorTmp.setRGB(0, 0, 0));
+          continue;
+        }
+        const t = 1 - sw.life / sw.maxLife;
+        const ease = 1 - Math.pow(1 - t, 2.4);
+        const rad = sw.startR + (sw.endR - sw.startR) * ease;
+        const thicknessScale = Math.max(0.18, 1 - t * 0.78);
+        tmpScale.set(rad, rad, rad * thicknessScale);
+        tmpMat.compose(sw.pos, sw.quat, tmpScale);
+        shockwaveMesh.setMatrixAt(i, tmpMat);
+
+        const fade = Math.pow(1 - t, 1.5);
+        shockColorTmp.copy(sw.baseColor).multiplyScalar(fade);
+        shockwaveMesh.setColorAt(i, shockColorTmp);
+      }
+      if (swDirty) {
+        shockwaveMesh.instanceMatrix.needsUpdate = true;
+        if (shockwaveMesh.instanceColor) shockwaveMesh.instanceColor.needsUpdate = true;
+      }
+    }
+
+    // =========================================================================
     // Update Ambient Elements (Aviation Lights, Cars, Particles)
     // =========================================================================
     function updateAviationLights(nowSec) {
@@ -2969,10 +4058,11 @@
     }
 
     // =========================================================================
-    // Desktop Preview Controls (Mouse Drag Look + Click Start / Punch / Beam)
+    // Desktop Preview Controls (Mouse Drag Look + Click Start / Punch / Beam / Charge Shot)
     // =========================================================================
     let isPointerDown = false;
-    let pointerStartedBeam = false;
+    let pointerMode = 'none'; // 'none' | 'charge' | 'pending_beam' | 'beam' | 'drag' | 'normal' | 'cancelled'
+    let pointerDownTime = 0;
     let lastPtrX = 0;
     let lastPtrY = 0;
     let dragDistance = 0;
@@ -3007,16 +4097,22 @@
     renderer.domElement.addEventListener('pointerdown', (e) => {
       if (renderer.xr.isPresenting) return;
       isPointerDown = true;
-      pointerStartedBeam = false;
+      pointerMode = 'normal';
+      pointerDownTime = performance.now();
       lastPtrX = e.clientX;
       lastPtrY = e.clientY;
       dragDistance = 0;
 
-      // Desktop Beam: hold primary mouse button when gauge is 100% to fire toward screen center
-      if (e.button === 0 && gameState === 'PLAYING' && beamGauge >= 100 && !beam.active) {
-        sound.unlock();
-        startBeam('desktop', null);
-        pointerStartedBeam = true;
+      if (e.button === 0 && gameState === 'PLAYING' && !isEnergyAttackBusy()) {
+        if (beamGauge >= 100) {
+          // 100% MAX: press to charge blue-white energy sphere, release to fire toward screen center
+          sound.unlock();
+          startChargeShot('desktop', null);
+          pointerMode = 'charge';
+        } else if (beamGauge >= BEAM_MIN_GAUGE) {
+          // 1%..99%: hold for normal beam; quick click still punches; drag still looks around
+          pointerMode = 'pending_beam';
+        }
       }
     });
 
@@ -3028,6 +4124,10 @@
       lastPtrY = e.clientY;
       dragDistance += Math.hypot(dx, dy);
 
+      if (pointerMode === 'pending_beam' && dragDistance >= 10) {
+        pointerMode = 'drag';
+      }
+
       camYaw -= dx * 0.0042;
       camPitch = Math.max(-1.15, Math.min(0.85, camPitch - dy * 0.0042));
       camera.rotation.set(camPitch, camYaw, 0);
@@ -3036,13 +4136,24 @@
     function releaseDesktopPointer(e, allowClickAction) {
       if (!isPointerDown) return;
       isPointerDown = false;
-      const wasBeam = pointerStartedBeam;
-      pointerStartedBeam = false;
+      const mode = pointerMode;
+      pointerMode = 'none';
+
+      if (mode === 'charge') {
+        if (chargeShot.state === 'CHARGING' && chargeShot.sourceType === 'desktop') {
+          if (allowClickAction) {
+            releaseChargeShot();
+          } else {
+            cancelChargeShot();
+          }
+        }
+        return;
+      }
 
       if (beam.active && beam.sourceType === 'desktop') {
         stopBeam();
       }
-      if (renderer.xr.isPresenting || wasBeam || !allowClickAction) return;
+      if (renderer.xr.isPresenting || mode === 'beam' || mode === 'cancelled' || !allowClickAction) return;
 
       if (dragDistance < 8 && e) {
         sound.unlock();
@@ -3121,6 +4232,7 @@
             session.addEventListener('end', () => {
               currentXRSession = null;
               stopBeam();
+              resetChargeShot();
               hands.forEach((h) => {
                 h.triggerHeld = false;
                 h.squeezeHeld = false;
@@ -3238,6 +4350,21 @@
           resetHoldProgress = 0;
           hudNeedsRedraw = true;
         }
+        // Desktop hold-to-fire Normal Beam when 1% <= gauge < 100%
+        if (
+          isPointerDown &&
+          pointerMode === 'pending_beam' &&
+          gameState === 'PLAYING' &&
+          !isEnergyAttackBusy() &&
+          beamGauge >= BEAM_MIN_GAUGE &&
+          beamGauge < 100 &&
+          dragDistance < 10 &&
+          (nowMs - pointerDownTime) >= DESKTOP_BEAM_HOLD_MS
+        ) {
+          sound.unlock();
+          startBeam('desktop', null);
+          pointerMode = 'beam';
+        }
         if (desktopFist.active) {
           // Desktop click-swipe virtual fist animation
           desktopFist.timer += dt;
@@ -3266,6 +4393,7 @@
           gameState = 'RESULT';
           resultElapsed = 0;
           stopBeam();
+          resetChargeShot();
           desktopFist.active = false;
           desktopFist.mesh.visible = false;
           sound.playFinish();
@@ -3279,8 +4407,10 @@
         }
       }
 
-      // Update Giant God Warrior Beam, red-hot delayed explosions, physics & ambient elements
+      // Update Normal Beam, Charge Shot, Blast Effects, Red-Hot Explosions, Physics & Ambient Elements
       updateBeam(dt, nowSec);
+      updateChargeShot(dt, nowSec);
+      updateChargeEffects(dt);
       updateRedHotBlocks(dt);
       updatePhysics(dt);
       updateParticles(dt);
