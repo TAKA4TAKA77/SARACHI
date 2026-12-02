@@ -105,7 +105,7 @@
       <button id="vr-button" disabled>VR CHECKING...</button>
       <button id="reset-button" type="button">リセット (R)</button>
     </div>
-    <div id="hint">ドラッグで見回す ／ クリックで開始・パンチ ／ 1%以上長押しで通常ビーム ／ 100%押し→離しで貯め撃ち（VRはトリガー） ／ Rキーでリセット</div>
+    <div id="hint">ドラッグで見回す ／ クリックで開始・ライフル発射（8%未満・右クリックでパンチ） ／ 100%押し→離しで貯め撃ち（VRはトリガー） ／ Rキーでリセット</div>
   </div>
 
   <script type="module">
@@ -125,20 +125,31 @@
     const CITY_SPAN = GRID_SIZE * CELL_SIZE;
     const TABLE_SIZE = CITY_SPAN + 0.16; // 1.00m x 1.00m pedestal top
     const TABLE_HALF = TABLE_SIZE * 0.5;
-    const EMPTY_COL = 3; // Center 1 slot reserved for future landmark tower (63 buildings)
+    const EMPTY_COL = 3; // Center 1 slot reserved for landmark tower (63 buildings + 1 tower)
     const EMPTY_ROW = 3;
 
-    // Custom lightweight physics (Phase 4: sturdier buildings)
-    const GRAVITY = -9.8 * 0.4;          // 0.4x gravity for tokusatsu miniature mass feel
+    // Custom lightweight physics (Phase 5: weighty topple/settle feel; Phase 4 fist thresholds preserved)
+    const GRAVITY = -9.8 * 0.52;          // Heavier tokusatsu miniature gravity for solid settling
+    const BLOCK_SETTLE_GRAVITY_MULT = 1.28; // Extra downward pull while descending for crisp settling
+    const BLOCK_MAX_SPEED = 1.15;         // Phase 5: lower initial scatter cap (was 2.8) so blocks topple heavily
+    const BLOCK_MAX_UP_VEL = 0.68;        // Cap upward pop so blocks crumble rather than launch like confetti
+    const BLOCK_BLAST_MAX_SPEED = 1.65;   // Phase 5: weighty cap even for explosive blasts (was 3.4-4.6)
+    const BLOCK_BLAST_MAX_UP_VEL = 0.98;  // Upward cap for blasts
+    const BLOCK_MAX_ANG_SPEED = 6.5;      // Cap tumble spin rate for massive concrete feel
+    const BLOCK_AIR_DRAG = 0.42;          // Stronger mid-air horizontal drag per second (was 0.86)
+    const BLOCK_ANG_AIR_DRAG = 0.48;      // Mid-air angular damping per second
+    const BLOCK_BOUNCE_RESTITUTION = 0.11;// Heavy concrete thud on table (was 0.26)
+    const BLOCK_GROUND_FRICTION = 0.0018; // Strong table settling friction (was 0.015)
+    const BLOCK_GROUND_ANG_FRICTION = 0.0025; // Strong rotational settling on table (was 0.02)
     const FIST_RADIUS = 0.072;
-    const FIST_MIN_SPEED = 0.75;         // Phase 4: sturdier normal buildings (0.52 -> 0.75)
-    const FIST_BASE_FLOOR_MIN_SPEED = 1.10; // Phase 4: sturdier 1F foundation (0.86 -> 1.10)
-    const DOMINO_MIN_SPEED_SQ = 1.08;    // Phase 4: scaled proportionally (~1.04 m/s, 0.52 -> 1.08)
-    const DOMINO_BASE_MIN_SPEED_SQ = 1.55; // Phase 4: scaled proportionally (~1.24 m/s, 0.95 -> 1.55)
+    const FIST_MIN_SPEED = 0.75;         // Preserved Phase 4 normal building threshold
+    const FIST_BASE_FLOOR_MIN_SPEED = 1.10; // Preserved Phase 4 1F foundation threshold
+    const DOMINO_MIN_SPEED_SQ = 0.36;    // Phase 5: calibrated to heavier topple speeds (~0.60 m/s)
+    const DOMINO_BASE_MIN_SPEED_SQ = 0.64; // Phase 5: 1F domino threshold (~0.80 m/s)
     const DOMINO_MAX_DEPTH = 1;          // Limit chain propagation to 1 neighbor hop
     const BREAK_DIST = 0.042;
-    const SLEEP_LIN_SQ = 0.0012;
-    const SLEEP_ANG_SQ = 0.025;
+    const SLEEP_LIN_SQ = 0.0035;
+    const SLEEP_ANG_SQ = 0.06;
 
     // Reset long-press configuration
     const RESET_HOLD_DURATION = 0.8;     // VR grip (squeeze) hold seconds to reset to TITLE
@@ -147,45 +158,39 @@
     const MAX_RUBBLE = 640;
     const MAX_SPARKS = 700;
 
-    // Giant God Warrior Beam configuration (Normal Beam: >= 1% gauge, ~20%/s drain)
+    // Beam Rifle configuration (Phase 5: replaces continuous normal beam with single-shot piercing bolts)
     const BEAM_GAUGE_PER_BLOCK = 5;      // +5% per broken block (20 blocks = 100%)
-    const BEAM_MIN_GAUGE = 1;            // Fireable whenever gauge >= 1% (and < 100%)
-    const BEAM_DURATION = 5.0;           // 100 -> 0% in ~5.0s (~20%/s)
-    const BEAM_DRAIN_RATE = 100 / BEAM_DURATION;
-    const BEAM_CHARGE_TIME = 0.3;        // 0.3s narrow convergence laser before 5x expansion
-    const BEAM_LENGTH = 3.2;             // ~3m to pierce the entire miniature city
-    const BEAM_CORE_NARROW_R = 0.004;    // Halved: 0.008 -> 0.004 (expands 5x to 0.020)
-    const BEAM_OUTER_NARROW_R = 0.008;   // Halved: 0.016 -> 0.008 (expands 5x to 0.040)
-    const BEAM_EXPAND_MULT = 5.0;        // Expands to 5x radius after 0.3s
-    const BEAM_REDHOT_DELAY = 0.15;      // 0.15s red-hot glow before detonation
-    const BEAM_RING_COUNT = 8;           // Looping light rings along beam
-    const BEAM_CUT_COOLDOWN = 0.9;       // Prevent repeated slicing on same building
+    const RIFLE_GAUGE_COST = 8;          // -8% beam gauge per shot (cannot fire below 8%)
+    const RIFLE_COOLDOWN = 0.35;         // 0.35s cooldown between shots
+    const RIFLE_RANGE = 4.0;             // ~4.0m piercing straight-line range
+    const RIFLE_HIT_RADIUS = 0.05;       // Narrow ~0.05m straight-line destruction radius
+    const RIFLE_BOLT_DURATION = 0.22;    // Visual bolt tracer fade duration (s)
+    const MAX_RIFLE_BOLTS = 4;           // Pooled piercing bolt visuals
+    const BEAM_REDHOT_DELAY = 0.15;      // Red-hot glow delay (kept for shader compatibility)
     const BEAM_CUT_GLOW_DURATION = 1.5;  // Molten orange-white cut seam cooling time (s)
-    const BEAM_CUT_IMMUNE_TIME = 0.52;   // Grace window so sliced upper chunk slides off cleanly
-    const BEAM_STUMP_DWELL_TIME = 0.45;  // Phase 4: sustained beam hit to detonate (0.24 -> 0.45s)
 
-    // Charge Shot configuration (100% MAX exclusive: hold to charge, release to fire)
+    // Charge Shot configuration (Phase 5: 100% MAX exclusive, wider corridor & massive 2.2-cell final blast)
     const CHARGE_GROW_TIME = 0.8;        // ~0.8s orb swell & pitch rise
     const CHARGE_SHOT_SPEED = 6.0;       // ~6 m/s straight flight (no gravity)
     const CHARGE_SHOT_RANGE = 3.5;       // ~3.5m range, ends in large final explosion
-    const CHARGE_BLAST_RADIUS = 0.10;    // ~0.10m corridor blast radius (~1.5 buildings)
+    const CHARGE_BLAST_RADIUS = 0.14;    // Phase 5: corridor blast radius widened 0.10 -> 0.14m
+    const CHARGE_FINAL_BLAST_RADIUS = CELL_SIZE * 2.2; // Phase 5: ~2.2 building widths (~0.231m) final blast
+    const CHARGE_INTERRUPT_GAUGE = 50;   // Phase 5: missile hit during 0.8s charge cancels & sets gauge to 50%
     const CHARGE_ORB_MIN_R = 0.012;
     const CHARGE_ORB_MAX_R = 0.056;
-    const CHARGE_FLY_R = 0.058;
+    const CHARGE_FLY_R = 0.062;
     const MAX_CHARGE_PARTICLES = 140;
     const MAX_SHOCKWAVES = 24;
-    const DESKTOP_BEAM_HOLD_MS = 180;    // Hold threshold on desktop to fire normal beam vs quick-click punch
 
     // Landmark Tower configuration (Phase 3 + Phase 4 2-hit cracked state)
     const TOWER_FLOORS = 8;              // 8 stacked blocks (~0.46m, ~2x normal buildings)
     const TOWER_SPIRE_HEIGHT = 0.115;    // Iconic rooftop spire + antenna mast height
     const TOWER_MAX_HP = 2;              // Phase 4: 2-hit system (1st hit cracks, 2nd hit destroys)
-    const TOWER_HIT_COOLDOWN = 0.24;     // Brief grace window so a single swipe/beam counts as 1 hit
+    const TOWER_HIT_COOLDOWN = 0.24;     // Brief grace window so a single swipe counts as 1 hit
     const TOWER_FIST_MIN_SPEED = 0.95;   // Sturdier upper floors than normal (0.75)
     const TOWER_BASE_FIST_MIN_SPEED = 1.35; // Extra sturdy 1F base foundation (vs normal 1.10)
-    const TOWER_DOMINO_MIN_SPEED_SQ = 1.45; // Harder to topple via neighbor debris (vs normal 1.08)
-    const TOWER_DOMINO_BASE_MIN_SPEED_SQ = 2.20; // Base resists neighbor domino impacts (vs normal 1.55)
-    const TOWER_BEAM_STUMP_DWELL_TIME = 0.45;    // Sustained beam dwell per hit on tower block
+    const TOWER_DOMINO_MIN_SPEED_SQ = 0.56; // Phase 5: calibrated for heavier debris (~0.75 m/s)
+    const TOWER_DOMINO_BASE_MIN_SPEED_SQ = 0.90; // Phase 5: base resists neighbor domino impacts (~0.95 m/s)
     const TOWER_SLOWMO_DURATION = 0.30;  // 0.3s real-time slow motion on collapse
     const TOWER_SLOWMO_SCALE = 0.25;     // timeScale = 0.25 during slow motion
     const TOWER_SHOCKWAVE_RADIUS = CELL_SIZE * 1.55; // ~0.163m (~1.5 cells, sweeps surrounding 8 buildings)
@@ -207,13 +212,13 @@
     const HELI_HOVER_DURATION_MIN = 2.2; // Seconds spent hovering while scanning with searchlight
     const HELI_HOVER_DURATION_MAX = 3.5;
 
-    // Attack Helicopter configuration (Phase 4: joins at 10s, beam-only kill, fires missiles)
+    // Attack Helicopter configuration (Phase 4 + Phase 5: 4 rifle hits or Charge Shot direct hit)
     const ATTACK_HELI_SPAWN_DELAY = 10.0;        // Joins 10s after game start (no respawn)
     const ATTACK_HELI_ORBIT_SPEED = HELI_ORBIT_SPEED * 1.6; // 1.6x faster than News Heli (1.52 rad/s)
     const ATTACK_HELI_BASE_RADIUS = 0.37;        // Base orbit radius (varies irregularly)
     const ATTACK_HELI_BASE_ALTITUDE = 0.45;      // Base altitude above TABLE_Y (varies irregularly)
-    const ATTACK_HELI_HIT_RADIUS = 0.072;        // Collision sphere radius for fist/beam/charge
-    const ATTACK_HELI_BEAM_KILL_TIME = 0.8;      // Cumulative normal beam hit time (s) to shoot down
+    const ATTACK_HELI_HIT_RADIUS = 0.072;        // Collision sphere radius for fist/rifle/charge
+    const ATTACK_HELI_RIFLE_HITS_TO_KILL = 4;    // Phase 5: 4 beam rifle hits to shoot down (replaces 0.8s dwell)
     const ATTACK_HELI_BEAM_GAUGE_BONUS = 50;     // +50% beam gauge reward on shootdown
     const ATTACK_HELI_FIST_CLANG_COOLDOWN = 0.18;
 
@@ -222,7 +227,7 @@
     const MISSILE_FIRE_INTERVAL = 3.0;           // Fires every ~3.0s toward player head
     const MISSILE_TELEGRAPH_TIME = 0.36;         // Pre-launch glowing pod warning window
     const MISSILE_SPEED = 0.84;                  // Straight-line approach speed (m/s)
-    const MISSILE_PARRY_MIN_SPEED = 0.50;        // Fist speed >= 0.5m/s parries missile
+    const MISSILE_PARRY_MIN_SPEED = 0.50;        // Fist speed >= 0.5m/s parries missile/shell
     const MISSILE_PARRY_HIT_RADIUS = 0.088;      // Generous parry sphere radius
     const MISSILE_PARRY_MIN_RETURN_SPEED = 2.4;  // Fast snap return speed after parry
     const MISSILE_PARRY_MAX_RETURN_SPEED = 4.2;
@@ -230,14 +235,42 @@
     const MISSILE_HEAD_DAMAGE_GAUGE = 15;        // -15% beam gauge penalty on hit
     const MISSILE_BLAST_RADIUS = CELL_SIZE * 0.8;// ~0.8 cell blast radius on impact
     const MISSILE_MAX_RANGE = 3.8;               // Failsafe travel limit
-    const PLAYER_SHAKE_DURATION = 0.30;          // Screen/HUD shake duration on missile hit
-    const PLAYER_VIGNETTE_DURATION = 0.42;       // Red vignette flash duration on missile hit
+    const PLAYER_SHAKE_DURATION = 0.30;          // Screen/HUD shake duration on hit
+    const PLAYER_VIGNETTE_DURATION = 0.42;       // Red vignette flash duration on hit
 
     // Fuel Tank configuration (Phase 4: 2 tanks in downtown alleys)
     const FUEL_TANK_RADIUS = 0.0175;             // Fits cleanly in alley intersection
     const FUEL_TANK_HEIGHT = 0.044;
     const FUEL_TANK_BLAST_RADIUS = CELL_SIZE * 0.8; // ~0.8 cell blast radius
     const FUEL_TANK_PRICE = 120;                 // 億円 added on detonation
+
+    // Ground Tank configuration (Phase 5: up to 2 tanks patrolling roads, slow heavy shell every 4s)
+    const MAX_TANKS = 2;                         // Max 2 active ground tanks on roads
+    const TANK_SPAWN_DELAYS = [3.5, 9.5];        // Staggered initial entry delays (s)
+    const TANK_RESPAWN_DELAY = 10.0;             // Respawn wait after a tank is destroyed
+    const TANK_SPEED = 0.056;                    // Road patrol speed (m/s)
+    const TANK_MAX_HP = 2;                       // 2-hit durability (fist, rifle, or explosion)
+    const TANK_HIT_COOLDOWN = 0.28;              // Prevent single fist swipe double-hitting
+    const TANK_HIT_RADIUS = 0.036;               // Collision sphere radius
+    const TANK_FIRE_INTERVAL = 4.0;              // Fires slow large shell every 4.0s
+    const TANK_TELEGRAPH_TIME = 0.55;            // Glowing barrel telegraph before firing
+    const TANK_REWARD_DAMAGE = 800;              // +800億円 bonus on destruction
+    const MAX_TANK_SHELLS = 3;                   // Pooled cap of simultaneous tank shells
+    const TANK_SHELL_SPEED = 0.56;               // Slower than missile (0.84 m/s), easier to read & parry
+    const TANK_SHELL_HEAD_HIT_RADIUS = 0.26;     // Player head hit sphere
+    const TANK_SHELL_PARRY_HIT_RADIUS = 0.105;   // Generous parry radius for large shell
+    const TANK_SHELL_HEAD_DAMAGE_GAUGE = 10;     // -10% beam gauge penalty on hit
+    const TANK_SHELL_BLAST_RADIUS = CELL_SIZE * 0.85; // Blast radius on impact
+
+    // Bonus UFO configuration (Phase 5: single high-speed flyby at ~20s, out of fist reach)
+    const UFO_SPAWN_TIME = 20.0;                 // Appears once at ~20s into the match
+    const UFO_CROSS_DURATION = 2.15;             // ~2s high-speed transit across the upper sky
+    const UFO_ALTITUDE = 1.08;                   // Above TABLE_Y (~1.98m world Y, unreachable by fists)
+    const UFO_Z = TABLE_CENTER_Z - 0.48;         // Far sky line (~1.12m ahead, completely out of arm reach)
+    const UFO_SPAN_HALF_X = 1.15;                // Sweeps across [-1.15, +1.15] in ~2.15s
+    const UFO_MAX_HP = 2;                        // 2 rifle hits, or 1 Charge Shot direct hit
+    const UFO_HIT_RADIUS = 0.088;                // Fair hit sphere for fast aerial target
+    const UFO_REWARD_DAMAGE = 3000;              // +3,000億円 huge bonus on shootdown
 
     // =========================================================================
     // Scene, Camera, Renderer
@@ -918,7 +951,6 @@
         this.lastTowerClangTime = 0;
         this.lastMetalDeflectTime = 0;
         this.lastTowerCrackTime = 0;
-        this.beamNodes = null;
         this.chargeNodes = null;
       }
 
@@ -1086,151 +1118,82 @@
         });
       }
 
-      startBeamSound() {
+      playRifleShot() {
         if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
-        if (this.beamNodes) this.stopBeamSound();
-
         const now = this.ctx.currentTime;
-        const chargeEnd = now + BEAM_CHARGE_TIME;
 
-        // Shared master bus for the entire beam (charge + boom + roar) so stopBeamSound() silences all cleanly
-        const beamBus = this.ctx.createGain();
-        beamBus.gain.setValueAtTime(1.0, now);
-        beamBus.connect(this.master);
+        // 1. Crisp railgun-beam high-to-mid plasma discharge snap
+        const zap = this.ctx.createOscillator();
+        zap.type = 'sawtooth';
+        zap.frequency.setValueAtTime(1680 + Math.random() * 140, now);
+        zap.frequency.exponentialRampToValueAtTime(185, now + 0.16);
+        const zFilter = this.ctx.createBiquadFilter();
+        zFilter.type = 'bandpass';
+        zFilter.frequency.setValueAtTime(2400, now);
+        zFilter.frequency.exponentialRampToValueAtTime(420, now + 0.16);
+        zFilter.Q.value = 1.9;
+        const zGain = this.ctx.createGain();
+        zGain.gain.setValueAtTime(0.001, now);
+        zGain.gain.linearRampToValueAtTime(0.36, now + 0.005);
+        zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        zap.connect(zFilter);
+        zFilter.connect(zGain);
+        zGain.connect(this.master);
+        zap.start(now);
+        zap.stop(now + 0.20);
 
-        // 1. Initial convergence / charge sweep (0 -> 0.3s) + expansion punch
-        const chargeOsc = this.ctx.createOscillator();
-        chargeOsc.type = 'sawtooth';
-        chargeOsc.frequency.setValueAtTime(190, now);
-        chargeOsc.frequency.exponentialRampToValueAtTime(1080, chargeEnd - 0.015);
-        chargeOsc.frequency.exponentialRampToValueAtTime(120, chargeEnd + 0.14);
+        // 2. Tight sub-bass recoil kick
+        const kick = this.ctx.createOscillator();
+        kick.type = 'triangle';
+        kick.frequency.setValueAtTime(170, now);
+        kick.frequency.exponentialRampToValueAtTime(42, now + 0.12);
+        const kGain = this.ctx.createGain();
+        kGain.gain.setValueAtTime(0.001, now);
+        kGain.gain.linearRampToValueAtTime(0.42, now + 0.004);
+        kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        kick.connect(kGain);
+        kGain.connect(this.master);
+        kick.start(now);
+        kick.stop(now + 0.16);
 
-        const chargeFilter = this.ctx.createBiquadFilter();
-        chargeFilter.type = 'bandpass';
-        chargeFilter.frequency.setValueAtTime(420, now);
-        chargeFilter.frequency.exponentialRampToValueAtTime(2200, chargeEnd);
-        chargeFilter.Q.value = 3.0;
-
-        const chargeGain = this.ctx.createGain();
-        chargeGain.gain.setValueAtTime(0.001, now);
-        chargeGain.gain.linearRampToValueAtTime(0.24, chargeEnd - 0.02);
-        chargeGain.gain.exponentialRampToValueAtTime(0.001, chargeEnd + 0.18);
-
-        chargeOsc.connect(chargeFilter);
-        chargeFilter.connect(chargeGain);
-        chargeGain.connect(beamBus);
-        chargeOsc.start(now);
-        chargeOsc.stop(chargeEnd + 0.2);
-
-        // Expansion sub-boom at t = 0.3s
-        const boomOsc = this.ctx.createOscillator();
-        boomOsc.type = 'triangle';
-        boomOsc.frequency.setValueAtTime(110, chargeEnd);
-        boomOsc.frequency.exponentialRampToValueAtTime(28, chargeEnd + 0.32);
-        const boomGain = this.ctx.createGain();
-        boomGain.gain.setValueAtTime(0.0001, now);
-        boomGain.gain.setValueAtTime(0.001, chargeEnd - 0.005);
-        boomGain.gain.linearRampToValueAtTime(0.55, chargeEnd + 0.015);
-        boomGain.gain.exponentialRampToValueAtTime(0.001, chargeEnd + 0.36);
-        boomOsc.connect(boomGain);
-        boomGain.connect(beamBus);
-        boomOsc.start(chargeEnd - 0.005);
-        boomOsc.stop(chargeEnd + 0.4);
-
-        // 2. Sustained Beam Roar (low-pass noise + detuned growling sawtooths + LFO throb)
-        const beamMasterGain = this.ctx.createGain();
-        beamMasterGain.gain.setValueAtTime(0.001, now);
-        beamMasterGain.gain.linearRampToValueAtTime(0.20, now + 0.06);
-        beamMasterGain.gain.setValueAtTime(0.22, chargeEnd - 0.01);
-        beamMasterGain.gain.linearRampToValueAtTime(0.56, chargeEnd + 0.05);
-        beamMasterGain.connect(beamBus);
-
-        // Roaring noise loop
+        // 3. Brief sharp plasma crackle
         const noise = this.ctx.createBufferSource();
         noise.buffer = this.noiseBuffer;
-        noise.loop = true;
-
-        const noiseFilter = this.ctx.createBiquadFilter();
-        noiseFilter.type = 'lowpass';
-        noiseFilter.frequency.setValueAtTime(360, now);
-        noiseFilter.frequency.setValueAtTime(420, chargeEnd - 0.01);
-        noiseFilter.frequency.linearRampToValueAtTime(1150, chargeEnd + 0.06);
-        noiseFilter.Q.value = 1.4;
-
-        const noiseGain = this.ctx.createGain();
-        noiseGain.gain.value = 0.55;
-        noise.connect(noiseFilter);
-        noiseFilter.connect(noiseGain);
-        noiseGain.connect(beamMasterGain);
-        noise.start(now);
-
-        // Growling detuned sawtooth oscillators
-        const saw1 = this.ctx.createOscillator();
-        saw1.type = 'sawtooth';
-        saw1.frequency.setValueAtTime(54, now);
-
-        const saw2 = this.ctx.createOscillator();
-        saw2.type = 'sawtooth';
-        saw2.frequency.setValueAtTime(57.2, now);
-
-        const saw3 = this.ctx.createOscillator();
-        saw3.type = 'sawtooth';
-        saw3.frequency.setValueAtTime(109.5, now);
-
-        const sawFilter = this.ctx.createBiquadFilter();
-        sawFilter.type = 'lowpass';
-        sawFilter.frequency.setValueAtTime(240, now);
-        sawFilter.frequency.setValueAtTime(260, chargeEnd - 0.01);
-        sawFilter.frequency.linearRampToValueAtTime(540, chargeEnd + 0.06);
-        sawFilter.Q.value = 3.2;
-
-        // LFO to modulate saw filter for tokusatsu beam growl / throb
-        const lfo = this.ctx.createOscillator();
-        lfo.type = 'sine';
-        lfo.frequency.value = 8.5;
-        const lfoGain = this.ctx.createGain();
-        lfoGain.gain.value = 140;
-        lfo.connect(lfoGain);
-        lfoGain.connect(sawFilter.frequency);
-        lfo.start(now);
-
-        const sawGain = this.ctx.createGain();
-        sawGain.gain.value = 0.34;
-        saw1.connect(sawFilter);
-        saw2.connect(sawFilter);
-        saw3.connect(sawFilter);
-        sawFilter.connect(sawGain);
-        sawGain.connect(beamMasterGain);
-
-        saw1.start(now);
-        saw2.start(now);
-        saw3.start(now);
-
-        this.beamNodes = {
-          beamBus,
-          sources: [noise, saw1, saw2, saw3, lfo, chargeOsc, boomOsc]
-        };
+        const nFilter = this.ctx.createBiquadFilter();
+        nFilter.type = 'highpass';
+        nFilter.frequency.setValueAtTime(1400, now);
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.24, now + 0.004);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.10);
+        noise.connect(nFilter);
+        nFilter.connect(nGain);
+        nGain.connect(this.master);
+        noise.start(now, Math.random() * 0.4, 0.12);
       }
 
-      stopBeamSound() {
-        if (!this.beamNodes || !this.ctx) return;
-        const nodes = this.beamNodes;
-        this.beamNodes = null;
-
+      playChargeInterrupt() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
         const now = this.ctx.currentTime;
-        try {
-          nodes.beamBus.gain.cancelScheduledValues(now);
-          nodes.beamBus.gain.setValueAtTime(Math.max(0.001, nodes.beamBus.gain.value), now);
-          nodes.beamBus.gain.exponentialRampToValueAtTime(0.0005, now + 0.12);
-        } catch (_) {}
-
-        setTimeout(() => {
-          nodes.sources.forEach((src) => {
-            try { src.stop(); } catch (_) {}
-            try { src.disconnect(); } catch (_) {}
-          });
-          try { nodes.beamBus.disconnect(); } catch (_) {}
-        }, 160);
+        // Rapid descending power-down fizzle
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(760, now);
+        osc.frequency.exponentialRampToValueAtTime(110, now + 0.28);
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1400, now);
+        filter.frequency.exponentialRampToValueAtTime(220, now + 0.28);
+        filter.Q.value = 2.4;
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.30, now + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.master);
+        osc.start(now);
+        osc.stop(now + 0.32);
       }
 
       playBeamExplosion() {
@@ -2004,6 +1967,151 @@
         nGain.connect(this.master);
         noise.start(now, Math.random() * 0.25, 0.52);
       }
+
+      playTankFire() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+
+        // Heavy low-end artillery cannon boom
+        const sub = this.ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(118, now);
+        sub.frequency.exponentialRampToValueAtTime(30, now + 0.26);
+        const sGain = this.ctx.createGain();
+        sGain.gain.setValueAtTime(0.001, now);
+        sGain.gain.linearRampToValueAtTime(0.46, now + 0.007);
+        sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        sub.connect(sGain);
+        sGain.connect(this.master);
+        sub.start(now);
+        sub.stop(now + 0.30);
+
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(920, now);
+        filter.frequency.exponentialRampToValueAtTime(180, now + 0.24);
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.36, now + 0.006);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+        noise.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(this.master);
+        noise.start(now, Math.random() * 0.35, 0.28);
+      }
+
+      playTankHit() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        // Heavy armor dent + metallic crunch
+        const osc = this.ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(420, now);
+        osc.frequency.exponentialRampToValueAtTime(110, now + 0.16);
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.32, now + 0.005);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.connect(gain);
+        gain.connect(this.master);
+        osc.start(now);
+        osc.stop(now + 0.20);
+        this.playMetalDeflect();
+      }
+
+      playTankExplosion() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        this.playFuelTankExplosion();
+        // Reward chime for +800億円
+        [523.25, 783.99].forEach((freq, idx) => {
+          const t0 = now + 0.06 + idx * 0.055;
+          const osc = this.ctx.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, t0);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.linearRampToValueAtTime(0.15, t0 + 0.01);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+          osc.connect(g);
+          g.connect(this.master);
+          osc.start(t0);
+          osc.stop(t0 + 0.24);
+        });
+      }
+
+      playUfoFlyby() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const dur = 1.65;
+        // Classic retro sci-fi oscillating saucer warble
+        const carrier = this.ctx.createOscillator();
+        carrier.type = 'sine';
+        carrier.frequency.setValueAtTime(640, now);
+        carrier.frequency.linearRampToValueAtTime(880, now + dur * 0.45);
+        carrier.frequency.linearRampToValueAtTime(520, now + dur);
+
+        const lfo = this.ctx.createOscillator();
+        lfo.type = 'sine';
+        lfo.frequency.setValueAtTime(11.5, now);
+        const lfoGain = this.ctx.createGain();
+        lfoGain.gain.value = 145;
+        lfo.connect(lfoGain);
+        lfoGain.connect(carrier.frequency);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.18, now + 0.14);
+        gain.gain.setValueAtTime(0.16, now + dur * 0.72);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+        carrier.connect(gain);
+        gain.connect(this.master);
+        carrier.start(now);
+        lfo.start(now);
+        carrier.stop(now + dur + 0.05);
+        lfo.stop(now + dur + 0.05);
+      }
+
+      playUfoHit() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1320, now);
+        osc.frequency.exponentialRampToValueAtTime(480, now + 0.16);
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.28, now + 0.006);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.connect(gain);
+        gain.connect(this.master);
+        osc.start(now);
+        osc.stop(now + 0.20);
+      }
+
+      playUfoExplosion() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        this.playChargeBlast(true);
+        // Sparkling bonus jackpot arpeggio for +3,000億円
+        [587.33, 880, 1174.66, 1567.98].forEach((freq, idx) => {
+          const t0 = now + 0.05 + idx * 0.055;
+          const osc = this.ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t0);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.linearRampToValueAtTime(0.18, t0 + 0.01);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.30);
+          osc.connect(g);
+          g.connect(this.master);
+          osc.start(t0);
+          osc.stop(t0 + 0.32);
+        });
+      }
     }
 
     const sound = new SoundEngine();
@@ -2743,15 +2851,15 @@
           origin.z + (Math.random() - 0.5) * 0.05
         );
         p.vel.set(
-          baseVel.x * 0.45 + (Math.random() - 0.5) * 0.85,
-          Math.abs(baseVel.y) * 0.35 + 0.35 + Math.random() * 0.65,
-          baseVel.z * 0.45 + (Math.random() - 0.5) * 0.85
+          baseVel.x * 0.38 + (Math.random() - 0.5) * 0.55,
+          Math.abs(baseVel.y) * 0.25 + 0.22 + Math.random() * 0.38,
+          baseVel.z * 0.38 + (Math.random() - 0.5) * 0.55
         );
         p.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
         p.rotVel.set(
-          (Math.random() - 0.5) * 14,
-          (Math.random() - 0.5) * 14,
-          (Math.random() - 0.5) * 14
+          (Math.random() - 0.5) * 9,
+          (Math.random() - 0.5) * 9,
+          (Math.random() - 0.5) * 9
         );
         p.size = 0.008 + Math.random() * 0.012;
         p.maxLife = 1.1 + Math.random() * 0.9;
@@ -2806,17 +2914,17 @@
           origin.y + (Math.random() - 0.5) * 0.06,
           origin.z + (Math.random() - 0.5) * 0.06
         );
-        const spd = 1.2 + Math.random() * 2.1;
+        const spd = 0.85 + Math.random() * 1.25;
         p.vel.set(
-          rx * spd * 0.7 + (Math.random() - 0.5) * 1.9,
-          Math.max(0.45, ry * spd * 0.5 + 0.65 + Math.random() * 1.3),
-          rz * spd * 0.7 + (Math.random() - 0.5) * 1.9
+          rx * spd * 0.6 + (Math.random() - 0.5) * 1.15,
+          Math.max(0.32, ry * spd * 0.4 + 0.42 + Math.random() * 0.72),
+          rz * spd * 0.6 + (Math.random() - 0.5) * 1.15
         );
         p.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
         p.rotVel.set(
-          (Math.random() - 0.5) * 20,
-          (Math.random() - 0.5) * 20,
-          (Math.random() - 0.5) * 20
+          (Math.random() - 0.5) * 12,
+          (Math.random() - 0.5) * 12,
+          (Math.random() - 0.5) * 12
         );
         p.size = 0.009 + Math.random() * 0.015;
         p.maxLife = 1.1 + Math.random() * 1.0;
@@ -2979,23 +3087,13 @@
       hudPopup.subText = '';
     }
 
-    // Beam state (populated in Giant God Warrior Beam section below)
-    const beam = {
-      active: false,
-      sourceType: null, // 'vr' | 'desktop'
-      hand: null,
-      elapsed: 0,
-      origin: new THREE.Vector3(),
-      dir: new THREE.Vector3(0, 0, -1),
-      prevDir: new THREE.Vector3(0, 0, -1),
-      hasPrevDir: false,
-      sweepVel: new THREE.Vector3(),
-      currentRadius: BEAM_OUTER_NARROW_R,
-      ringPhases: Array.from({ length: BEAM_RING_COUNT }, (_, i) => i / BEAM_RING_COUNT),
-      lastHapticTime: 0
+    // Beam Rifle state (Phase 5: single-shot piercing bolt, 0.35s cooldown, -8% gauge per shot)
+    const beamRifle = {
+      cooldown: 0,
+      flashTimer: 0
     };
 
-    // Charge Shot state (100% MAX exclusive; mutually exclusive with Normal Beam)
+    // Charge Shot state (100% MAX exclusive)
     const chargeShot = {
       state: 'IDLE',    // 'IDLE' | 'CHARGING' | 'FLYING'
       sourceType: null, // 'vr' | 'desktop'
@@ -3010,7 +3108,7 @@
     };
 
     function isEnergyAttackBusy() {
-      return beam.active || chargeShot.state !== 'IDLE';
+      return chargeShot.state !== 'IDLE';
     }
 
     function drawRoundRect(ctx, x, y, w, h, r) {
@@ -3035,16 +3133,16 @@
 
       const isChargeCharging = gameState === 'PLAYING' && chargeShot.state === 'CHARGING';
       const isChargeFlying = gameState === 'PLAYING' && chargeShot.state === 'FLYING';
-      const isChargeReady = gameState === 'PLAYING' && beamGauge >= 100 && !beam.active && chargeShot.state === 'IDLE';
-      const isBeamFiring = gameState === 'PLAYING' && beam.active;
-      const isNormalBeamReady = gameState === 'PLAYING' && beamGauge >= BEAM_MIN_GAUGE && beamGauge < 100 && !beam.active && chargeShot.state === 'IDLE';
+      const isChargeReady = gameState === 'PLAYING' && beamGauge >= 100 && chargeShot.state === 'IDLE';
+      const isRifleFlash = gameState === 'PLAYING' && beamRifle.flashTimer > 0;
+      const isRifleReady = gameState === 'PLAYING' && beamGauge >= RIFLE_GAUGE_COST && beamGauge < 100 && chargeShot.state === 'IDLE';
       const isChargeTheme = isChargeReady || isChargeCharging || isChargeFlying;
 
       // Sleek semi-transparent dark digital panel
       drawRoundRect(ctx, 16, 16, W - 32, H - 32, 26);
       ctx.fillStyle = 'rgba(6, 10, 20, 0.78)';
       ctx.fill();
-      ctx.lineWidth = (isChargeTheme || isBeamFiring || isNormalBeamReady) ? 4 : 3;
+      ctx.lineWidth = (isChargeTheme || isRifleFlash || isRifleReady) ? 4 : 3;
       if (gameState === 'RESULT') {
         ctx.strokeStyle = 'rgba(255, 200, 80, 0.85)';
       } else if (isChargeCharging || isChargeFlying) {
@@ -3052,9 +3150,9 @@
       } else if (isChargeReady) {
         const pulse = 0.58 + 0.42 * Math.sin(nowSec * 9.0);
         ctx.strokeStyle = `rgba(100, 220, 255, ${pulse.toFixed(2)})`;
-      } else if (isBeamFiring) {
-        ctx.strokeStyle = 'rgba(255, 90, 245, 0.92)';
-      } else if (isNormalBeamReady) {
+      } else if (isRifleFlash) {
+        ctx.strokeStyle = 'rgba(255, 110, 250, 0.95)';
+      } else if (isRifleReady) {
         const pulse = 0.55 + 0.35 * Math.sin(nowSec * 7.0);
         ctx.strokeStyle = `rgba(230, 105, 245, ${pulse.toFixed(2)})`;
       } else {
@@ -3084,7 +3182,7 @@
 
         ctx.fillStyle = 'rgba(175, 195, 230, 0.82)';
         ctx.font = '500 22px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('両腕で街を薙ぎ払い、通常ビーム＆100%貯め撃ちで街を更地に！ 45秒タイムアタック', W * 0.5, 420);
+        ctx.fillText('両腕で街を薙ぎ払い、単発ビームライフル＆100%貯め撃ちで街を更地に！ 45秒タイムアタック', W * 0.5, 420);
       } else if (gameState === 'PLAYING') {
         // Vertical divider in upper telemetry band
         ctx.strokeStyle = 'rgba(130, 165, 220, 0.28)';
@@ -3155,9 +3253,9 @@
           ctx.font = '800 23px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
           ctx.fillText('BEAM GAUGE', barX, 384);
         } else {
-          ctx.fillStyle = (isBeamFiring || isNormalBeamReady) ? '#ff99ff' : '#9ab4e2';
+          ctx.fillStyle = (isRifleFlash || isRifleReady) ? '#ff99ff' : '#9ab4e2';
           ctx.font = '800 22px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
-          ctx.fillText('BEAM GAUGE（巨神兵ビーム）', barX, 384);
+          ctx.fillText(`BEAM GAUGE（ビームライフル：1発${RIFLE_GAUGE_COST}%）`, barX, 384);
         }
 
         ctx.textAlign = 'right';
@@ -3166,8 +3264,8 @@
           ctx.fillStyle = `rgba(215, 250, 255, ${flash.toFixed(2)})`;
           ctx.shadowColor = 'rgba(60, 210, 255, 0.95)';
           ctx.shadowBlur = 18;
-          ctx.font = '900 27px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
-          ctx.fillText('⚡ チャージ中... トリガーを離して発射！', barX + barW, 384);
+          ctx.font = '900 24px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText('⚡ チャージ中... 離して発射！（ミサイル被弾で解除）', barX + barW, 384);
           ctx.shadowBlur = 0;
         } else if (isChargeFlying) {
           const flash = 0.75 + 0.25 * Math.sin(nowSec * 30.0);
@@ -3177,13 +3275,12 @@
           ctx.font = '900 28px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
           ctx.fillText('💥 CHARGE SHOT!!', barX + barW, 384);
           ctx.shadowBlur = 0;
-        } else if (isBeamFiring) {
-          const flash = 0.75 + 0.25 * Math.sin(nowSec * 28.0);
-          ctx.fillStyle = `rgba(255, 235, 255, ${flash.toFixed(2)})`;
-          ctx.shadowColor = 'rgba(255, 60, 240, 0.95)';
+        } else if (isRifleFlash) {
+          ctx.fillStyle = '#ffe8ff';
+          ctx.shadowColor = 'rgba(255, 70, 245, 0.95)';
           ctx.shadowBlur = 18;
-          ctx.font = '900 28px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText(`⚡ FIRING!!  ${Math.ceil(beamGauge)}%`, barX + barW, 384);
+          ctx.font = '900 26px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText(`⚡ RIFLE SHOT!  ${Math.floor(beamGauge)}%`, barX + barW, 384);
           ctx.shadowBlur = 0;
         } else if (isChargeReady) {
           const readyBlink = Math.sin(nowSec * 10.0) > -0.2;
@@ -3193,18 +3290,18 @@
           ctx.font = '900 24px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
           ctx.fillText('貯め撃ちREADY：トリガーを押して構え、離して発射', barX + barW, 384);
           ctx.shadowBlur = 0;
-        } else if (isNormalBeamReady) {
+        } else if (isRifleReady) {
           const readyBlink = Math.sin(nowSec * 9.0) > -0.2;
           ctx.fillStyle = readyBlink ? '#fff282' : '#ff66ee';
           ctx.shadowColor = readyBlink ? 'rgba(255, 220, 80, 0.85)' : 'rgba(255, 50, 220, 0.85)';
           ctx.shadowBlur = 16;
-          ctx.font = '900 24px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText(`★ BEAM READY! トリガー長押しで発射  ${Math.floor(beamGauge)}%`, barX + barW, 384);
+          ctx.font = '900 23px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText(`★ RIFLE READY! トリガーで単発発射  ${Math.floor(beamGauge)}%`, barX + barW, 384);
           ctx.shadowBlur = 0;
         } else {
           ctx.fillStyle = '#b4c9f0';
-          ctx.font = '800 26px "Courier New", monospace';
-          ctx.fillText(`${Math.floor(beamGauge)}%`, barX + barW, 384);
+          ctx.font = '800 23px "Hiragino Kaku Gothic ProN", "Courier New", monospace';
+          ctx.fillText(`${Math.floor(beamGauge)}%（${RIFLE_GAUGE_COST}%でライフル可）`, barX + barW, 384);
         }
 
         // Bar background track
@@ -3214,7 +3311,7 @@
         ctx.lineWidth = 2.5;
         ctx.strokeStyle = isChargeTheme
           ? 'rgba(125, 235, 255, 0.95)'
-          : ((isBeamFiring || isNormalBeamReady)
+          : ((isRifleFlash || isRifleReady)
             ? 'rgba(255, 120, 245, 0.9)'
             : 'rgba(110, 150, 220, 0.45)');
         ctx.stroke();
@@ -3233,7 +3330,7 @@
             grad.addColorStop(1, '#ffffff');
             ctx.shadowColor = 'rgba(85, 220, 255, 0.95)';
             ctx.shadowBlur = 22;
-          } else if (isBeamFiring) {
+          } else if (isRifleFlash) {
             grad.addColorStop(0, '#9c27ff');
             grad.addColorStop(0.55, '#ff3ee8');
             grad.addColorStop(1, '#ffffff');
@@ -3447,9 +3544,6 @@
         hand.squeezeTriggered = false;
         hand.mesh.visible = false;
         hand.hasPrev = false;
-        if (beam.active && beam.sourceType === 'vr' && beam.hand === hand) {
-          stopBeam();
-        }
         if (chargeShot.state === 'CHARGING' && chargeShot.sourceType === 'vr' && chargeShot.hand === hand) {
           cancelChargeShot();
         } else if (chargeShot.state === 'FLYING' && chargeShot.sourceType === 'vr' && chargeShot.hand === hand) {
@@ -3463,8 +3557,8 @@
           if (!isEnergyAttackBusy()) {
             if (beamGauge >= 100) {
               startChargeShot('vr', hand);
-            } else if (beamGauge >= BEAM_MIN_GAUGE) {
-              startBeam('vr', hand);
+            } else if (beamGauge >= RIFLE_GAUGE_COST && beamRifle.cooldown <= 0) {
+              fireBeamRifle('vr', hand);
             }
           }
         } else {
@@ -3473,9 +3567,7 @@
       });
       controller.addEventListener('selectend', () => {
         hand.triggerHeld = false;
-        if (beam.active && beam.sourceType === 'vr' && beam.hand === hand) {
-          stopBeam();
-        } else if (chargeShot.state === 'CHARGING' && chargeShot.sourceType === 'vr' && chargeShot.hand === hand) {
+        if (chargeShot.state === 'CHARGING' && chargeShot.sourceType === 'vr' && chargeShot.hand === hand) {
           releaseChargeShot();
         }
       });
@@ -3538,130 +3630,111 @@
     scene.add(desktopFist.mesh);
 
     // =========================================================================
-    // Giant God Warrior Beam Visuals (4 Draw Calls Total When Active)
+    // Beam Rifle Visuals (Phase 5: Pooled Piercing Single-Shot Bolts)
     // =========================================================================
     const NEG_Z = new THREE.Vector3(0, 0, -1);
-    const beamGroup = new THREE.Group();
-    beamGroup.visible = false;
-    scene.add(beamGroup);
-
-    // 1. Inner pure white core cylinder (aligned along -Z from 0 to -BEAM_LENGTH)
-    const beamCoreGeo = new THREE.CylinderGeometry(1, 1, BEAM_LENGTH, 14, 1, false);
-    beamCoreGeo.rotateX(Math.PI * 0.5);
-    beamCoreGeo.translate(0, 0, -BEAM_LENGTH * 0.5);
-    const beamCoreMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.98,
-      depthWrite: false
-    });
-    const beamCoreMesh = new THREE.Mesh(beamCoreGeo, beamCoreMat);
-    beamCoreMesh.frustumCulled = false;
-    beamGroup.add(beamCoreMesh);
-
-    // 2. Outer translucent purple-magenta cylinder with AdditiveBlending + plasma texture
     const beamEnergyTex = createBeamEnergyTexture();
-    const beamOuterGeo = new THREE.CylinderGeometry(1, 1, BEAM_LENGTH, 16, 1, true);
-    beamOuterGeo.rotateX(Math.PI * 0.5);
-    beamOuterGeo.translate(0, 0, -BEAM_LENGTH * 0.5);
-    const beamOuterMat = new THREE.MeshBasicMaterial({
-      color: 0xe644ff,
-      map: beamEnergyTex,
-      transparent: true,
-      opacity: 0.58,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide
-    });
-    const beamOuterMesh = new THREE.Mesh(beamOuterGeo, beamOuterMat);
-    beamOuterMesh.frustumCulled = false;
-    beamGroup.add(beamOuterMesh);
 
-    // 3. Muzzle flare sphere at beam origin
-    const beamMuzzleGeo = new THREE.IcosahedronGeometry(1, 1);
-    const beamMuzzleMat = new THREE.MeshBasicMaterial({
-      color: 0xffaaff,
-      transparent: true,
-      opacity: 0.9,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    });
-    const beamMuzzleMesh = new THREE.Mesh(beamMuzzleGeo, beamMuzzleMat);
-    beamGroup.add(beamMuzzleMesh);
+    const rifleCoreGeo = new THREE.CylinderGeometry(0.007, 0.007, RIFLE_RANGE, 10, 1, false);
+    rifleCoreGeo.rotateX(Math.PI * 0.5);
+    rifleCoreGeo.translate(0, 0, -RIFLE_RANGE * 0.5);
 
-    // 4. High-speed looping energy rings (single InstancedMesh = 1 draw call)
-    const beamRingGeo = new THREE.TorusGeometry(1, 0.14, 8, 20);
-    const beamRingMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.85,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    });
-    const beamRingsMesh = new THREE.InstancedMesh(beamRingGeo, beamRingMat, BEAM_RING_COUNT);
-    beamRingsMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    beamRingsMesh.frustumCulled = false;
-    const ringPalette = [0xffffff, 0xff55ee, 0xbb33ff, 0xff88ff];
-    for (let i = 0; i < BEAM_RING_COUNT; i++) {
-      tmpColor.setHex(ringPalette[i % ringPalette.length]);
-      beamRingsMesh.setColorAt(i, tmpColor);
+    const rifleOuterGeo = new THREE.CylinderGeometry(0.019, 0.019, RIFLE_RANGE, 12, 1, true);
+    rifleOuterGeo.rotateX(Math.PI * 0.5);
+    rifleOuterGeo.translate(0, 0, -RIFLE_RANGE * 0.5);
+
+    const rifleSlugGeo = new THREE.CylinderGeometry(0.016, 0.022, 0.34, 10, 1, false);
+    rifleSlugGeo.rotateX(Math.PI * 0.5);
+
+    const rifleMuzzleGeo = new THREE.IcosahedronGeometry(0.032, 1);
+
+    const rifleBoltPool = [];
+    for (let i = 0; i < MAX_RIFLE_BOLTS; i++) {
+      const group = new THREE.Group();
+      group.visible = false;
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.98,
+        depthWrite: false
+      });
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: 0xf048ff,
+        map: beamEnergyTex,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+      const slugMat = new THREE.MeshBasicMaterial({
+        color: 0xffd2ff,
+        transparent: true,
+        opacity: 0.96,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const muzzleMat = new THREE.MeshBasicMaterial({
+        color: 0xffaaff,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+
+      const coreMesh = new THREE.Mesh(rifleCoreGeo, coreMat);
+      coreMesh.frustumCulled = false;
+      const outerMesh = new THREE.Mesh(rifleOuterGeo, outerMat);
+      outerMesh.frustumCulled = false;
+      const slugMesh = new THREE.Mesh(rifleSlugGeo, slugMat);
+      slugMesh.frustumCulled = false;
+      const muzzleMesh = new THREE.Mesh(rifleMuzzleGeo, muzzleMat);
+
+      group.add(coreMesh, outerMesh, slugMesh, muzzleMesh);
+      scene.add(group);
+
+      rifleBoltPool.push({
+        active: false,
+        life: 0,
+        maxLife: RIFLE_BOLT_DURATION,
+        group,
+        coreMesh,
+        outerMesh,
+        slugMesh,
+        muzzleMesh,
+        coreMat,
+        outerMat,
+        slugMat,
+        muzzleMat
+      });
     }
-    if (beamRingsMesh.instanceColor) beamRingsMesh.instanceColor.needsUpdate = true;
-    beamGroup.add(beamRingsMesh);
+    let rifleBoltCursor = 0;
 
-    // Dynamic magenta glow light casting beam light onto surrounding dark skyscrapers
-    const beamLight = new THREE.PointLight(0xff33dd, 0, 2.6, 1.4);
+    // Dynamic magenta flash light for Beam Rifle shots
+    const beamLight = new THREE.PointLight(0xff44ee, 0, 2.8, 1.4);
     beamLight.visible = false;
     scene.add(beamLight);
 
-    // Scratch vectors for beam math
+    // Scratch vectors for rifle & charge math
     const beamTmpPos = new THREE.Vector3();
     const beamTmpQuat = new THREE.Quaternion();
     const beamTmpUp = new THREE.Vector3();
     const beamTmpTarget = new THREE.Vector3();
-    const beamRingPos = new THREE.Vector3();
-    const beamRingScale = new THREE.Vector3();
-    const beamRingQuat = new THREE.Quaternion();
-    const beamRingMat4 = new THREE.Matrix4();
+    const rifleOriginTmp = new THREE.Vector3();
+    const rifleDirTmp = new THREE.Vector3();
+    const rifleEndTmp = new THREE.Vector3();
+    const rifleClosestTmp = new THREE.Vector3();
     const redHotColor = new THREE.Color();
 
-    function startBeam(sourceType, handRef) {
-      if (isEnergyAttackBusy() || gameState !== 'PLAYING' || beamGauge < BEAM_MIN_GAUGE || beamGauge >= 100) return;
-      beam.active = true;
-      beam.sourceType = sourceType;
-      beam.hand = handRef;
-      beam.elapsed = 0;
-      beam.hasPrevDir = false;
-      beam.sweepVel.set(0, 0, 0);
-      beam.currentRadius = BEAM_OUTER_NARROW_R;
-      beamReadyPlayed = false;
-
-      // Cancel desktop swipe fist if active
-      desktopFist.active = false;
-      desktopFist.mesh.visible = false;
-
-      for (let i = 0; i < BEAM_RING_COUNT; i++) {
-        beam.ringPhases[i] = i / BEAM_RING_COUNT;
+    function resetBeamRifle() {
+      beamRifle.cooldown = 0;
+      beamRifle.flashTimer = 0;
+      for (let i = 0; i < MAX_RIFLE_BOLTS; i++) {
+        rifleBoltPool[i].active = false;
+        rifleBoltPool[i].group.visible = false;
       }
-
-      beamGroup.visible = true;
-      beamLight.visible = true;
-      sound.startBeamSound();
-      hudNeedsRedraw = true;
-    }
-
-    function stopBeam() {
-      if (!beam.active) return;
-      beam.active = false;
-      beam.sourceType = null;
-      beam.hand = null;
-      beam.hasPrevDir = false;
-      beam.sweepVel.set(0, 0, 0);
-      beamGroup.visible = false;
       beamLight.visible = false;
       beamLight.intensity = 0;
-      sound.stopBeamSound();
-      hudNeedsRedraw = true;
     }
 
     // =========================================================================
@@ -4019,25 +4092,27 @@
         2
       );
 
-      // Ensure all upper tower blocks topple outward together
+      // Ensure all upper tower blocks topple outward together with heavy mass
       const tcx = towerBuilding.cx;
       const tcz = towerBuilding.cz;
       for (let k = 0; k < towerBuilding.blocks.length; k++) {
         const tb = towerBuilding.blocks[k];
         if (tb.sleeping && !tb.outOfBounds) {
           const angle = Math.random() * Math.PI * 2;
-          const outSpd = 0.35 + k * 0.08;
+          const outSpd = 0.24 + k * 0.055;
           wakeBlock(
             tb,
             Math.cos(angle) * outSpd,
-            0.25 + k * 0.05,
+            0.12 + k * 0.03,
             Math.sin(angle) * outSpd,
-            (Math.random() - 0.5) * 4.5,
-            (Math.random() - 0.5) * 3.0,
-            (Math.random() - 0.5) * 4.5,
+            (Math.random() - 0.5) * 3.2,
+            (Math.random() - 0.5) * 1.8,
+            (Math.random() - 0.5) * 3.2,
             DOMINO_MAX_DEPTH,
             false,
-            fromBeam
+            fromBeam,
+            BLOCK_BLAST_MAX_SPEED,
+            BLOCK_BLAST_MAX_UP_VEL
           );
         }
       }
@@ -4060,21 +4135,22 @@
         for (let k = 0; k < bldg.blocks.length; k++) {
           const blk = bldg.blocks[k];
           if (blk.outOfBounds) continue;
-          const floorBoost = 1.0 + k * 0.14;
-          const impH = (1.35 + Math.random() * 0.45) * falloff * floorBoost;
-          const impX = rx * impH + (Math.random() - 0.5) * 0.25;
-          const impY = (0.48 + k * 0.12 + Math.random() * 0.22) * falloff;
-          const impZ = rz * impH + (Math.random() - 0.5) * 0.25;
+          const floorBoost = 1.0 + k * 0.12;
+          const impH = (0.82 + Math.random() * 0.28) * falloff * floorBoost;
+          const impX = rx * impH + (Math.random() - 0.5) * 0.16;
+          const impY = (0.24 + k * 0.06 + Math.random() * 0.12) * falloff;
+          const impZ = rz * impH + (Math.random() - 0.5) * 0.16;
           wakeBlock(
             blk,
             impX, impY, impZ,
-            rz * (3.2 + k * 0.4) + (Math.random() - 0.5) * 2.2,
-            (Math.random() - 0.5) * 3.0,
-            -rx * (3.2 + k * 0.4) + (Math.random() - 0.5) * 2.2,
+            rz * (2.6 + k * 0.35) + (Math.random() - 0.5) * 1.4,
+            (Math.random() - 0.5) * 1.6,
+            -rx * (2.6 + k * 0.35) + (Math.random() - 0.5) * 1.4,
             DOMINO_MAX_DEPTH,
             false,
             fromBeam,
-            3.4
+            BLOCK_BLAST_MAX_SPEED,
+            BLOCK_BLAST_MAX_UP_VEL
           );
           sweptAny = true;
         }
@@ -4083,7 +4159,7 @@
         }
       }
 
-      // Detonate any intact fuel tanks within tower shockwave radius
+      // Detonate any intact fuel tanks & crush ground tanks within tower shockwave radius
       for (let i = 0; i < fuelTanks.length; i++) {
         const tank = fuelTanks[i];
         if (!tank.intact) continue;
@@ -4092,6 +4168,8 @@
           detonateFuelTank(tank, fromBeam);
         }
       }
+      towerShockOrigin.set(tcx, TABLE_Y + 0.04, tcz);
+      damageTanksInRadius(towerShockOrigin, TOWER_SHOCKWAVE_RADIUS, 2);
 
       // Layered shockwave rings + golden flash + massive debris bursts (reusing existing pools)
       towerShockOrigin.set(tcx, TABLE_Y + 0.04, tcz);
@@ -4125,7 +4203,7 @@
       hudPulse = 1.0;
       hudNeedsRedraw = true;
 
-      if (gameState === 'PLAYING' && !beam.active && chargeShot.state !== 'CHARGING' && !fromBeam) {
+      if (gameState === 'PLAYING' && chargeShot.state !== 'CHARGING' && !fromBeam) {
         const prevGauge = beamGauge;
         beamGauge = Math.min(100, beamGauge + BEAM_GAUGE_PER_BLOCK);
         if (prevGauge < 100 && beamGauge >= 100 && !beamReadyPlayed) {
@@ -4203,15 +4281,15 @@
         }
 
         const falloff = Math.max(0.35, 1.0 - (dist / Math.max(0.01, reach)) * 0.55);
-        const mag = impulsePower * falloff * (0.85 + Math.random() * 0.35);
-        const impX = rx * mag + (Math.random() - 0.5) * 0.45;
-        const impY = Math.max(0.55, ry * mag * 0.65 + 0.62 + Math.random() * 0.45);
-        const impZ = rz * mag + (Math.random() - 0.5) * 0.45;
-        const angX = (Math.random() - 0.5) * 14;
-        const angY = (Math.random() - 0.5) * 14;
-        const angZ = (Math.random() - 0.5) * 14;
+        const mag = Math.min(1.45, impulsePower * 0.58) * falloff * (0.85 + Math.random() * 0.25);
+        const impX = rx * mag + (Math.random() - 0.5) * 0.22;
+        const impY = Math.max(0.24, Math.min(0.82, ry * mag * 0.50 + 0.34 + Math.random() * 0.24));
+        const impZ = rz * mag + (Math.random() - 0.5) * 0.22;
+        const angX = rz * 3.0 + (Math.random() - 0.5) * 4.5;
+        const angY = (Math.random() - 0.5) * 4.0;
+        const angZ = -rx * 3.0 + (Math.random() - 0.5) * 4.5;
 
-        wakeBlock(b, impX, impY, impZ, angX, angY, angZ, DOMINO_MAX_DEPTH, true, fromBeam, 3.6);
+        wakeBlock(b, impX, impY, impZ, angX, angY, angZ, DOMINO_MAX_DEPTH, true, fromBeam, BLOCK_BLAST_MAX_SPEED, BLOCK_BLAST_MAX_UP_VEL);
         registerBlockBroken(b, fromBeam);
       }
 
@@ -4225,6 +4303,9 @@
           detonateFuelTank(tank, fromBeam);
         }
       }
+
+      // Damage any active ground tanks caught in the explosion radius
+      damageTanksInRadius(origin, radius, 1);
     }
 
     function detonateFuelTank(tank, fromBeam = false) {
@@ -4762,7 +4843,7 @@
       quat: new THREE.Quaternion(),
       angVel: new THREE.Vector3(),
       rotorAngle: 0,
-      beamHitTime: 0,
+      rifleHits: 0,
       beamHitFlash: 0,
       fistClangCooldown: 0,
       deflectOffset: new THREE.Vector3(),
@@ -4824,7 +4905,7 @@
       attackHeli.vel.set(0, 0, 0);
       attackHeli.angVel.set(0, 0, 0);
       attackHeli.rotorAngle = 0;
-      attackHeli.beamHitTime = 0;
+      attackHeli.rifleHits = 0;
       attackHeli.beamHitFlash = 0;
       attackHeli.fistClangCooldown = 0;
       attackHeli.deflectOffset.set(0, 0, 0);
@@ -4924,44 +5005,25 @@
       attackHeli.state = 'GONE'; // No respawn
     }
 
-    function checkAttackHeliBeamHit(dt) {
+    function hitAttackHeliByRifle(hitDir) {
       if (gameState !== 'PLAYING' || attackHeli.state !== 'FLYING') return;
-      const ox = beam.origin.x, oy = beam.origin.y, oz = beam.origin.z;
-      const dxDir = beam.dir.x, dyDir = beam.dir.y, dzDir = beam.dir.z;
-
-      const rx = attackHeli.pos.x - ox;
-      const ry = attackHeli.pos.y - oy;
-      const rz = attackHeli.pos.z - oz;
-      const proj = rx * dxDir + ry * dyDir + rz * dzDir;
-      if (proj < -ATTACK_HELI_HIT_RADIUS || proj > BEAM_LENGTH + ATTACK_HELI_HIT_RADIUS) return;
-
-      const clamped = proj < 0 ? 0 : (proj > BEAM_LENGTH ? BEAM_LENGTH : proj);
-      const cx = ox + dxDir * clamped;
-      const cy = oy + dyDir * clamped;
-      const cz = oz + dzDir * clamped;
-      const dx = attackHeli.pos.x - cx;
-      const dy = attackHeli.pos.y - cy;
-      const dz = attackHeli.pos.z - cz;
-      const hitR = beam.currentRadius + ATTACK_HELI_HIT_RADIUS;
-      if (dx * dx + dy * dy + dz * dz > hitR * hitR) return;
-
-      attackHeli.beamHitTime += dt;
-      attackHeli.beamHitFlash = 0.12;
-      if (Math.random() < 0.65) {
-        spawnSparksOnly(attackHeli.pos, 3, 0.85);
-      }
-      if (attackHeli.beamHitTime >= ATTACK_HELI_BEAM_KILL_TIME) {
-        crashAttackHeli(beam.dir, false);
+      attackHeli.rifleHits++;
+      attackHeli.beamHitFlash = 0.16;
+      spawnSparksOnly(attackHeli.pos, 16, 1.15);
+      if (attackHeli.rifleHits >= ATTACK_HELI_RIFLE_HITS_TO_KILL) {
+        crashAttackHeli(hitDir, false);
+      } else {
+        sound.playTowerCrack();
       }
     }
 
-    function checkAttackHeliChargeHit(segA, segB) {
+    function checkAttackHeliChargeHit(segA, segB, blastRadius = CHARGE_BLAST_RADIUS) {
       if (gameState !== 'PLAYING' || attackHeli.state !== 'FLYING') return false;
       closestPointOnSegment(segA, segB, attackHeli.pos, atkTmpVec);
       const dx = attackHeli.pos.x - atkTmpVec.x;
       const dy = attackHeli.pos.y - atkTmpVec.y;
       const dz = attackHeli.pos.z - atkTmpVec.z;
-      const hitR = CHARGE_BLAST_RADIUS + ATTACK_HELI_HIT_RADIUS;
+      const hitR = blastRadius + ATTACK_HELI_HIT_RADIUS;
       if (dx * dx + dy * dy + dz * dz > hitR * hitR) return false;
 
       crashAttackHeli(chargeShot.dir, true);
@@ -4985,7 +5047,7 @@
             sound.playAttackHeliArrival();
             showHudPopup(
               'WARNING: ATTACK HELI',
-              'ビームで撃墜せよ！ミサイルは拳でパリィ',
+              'ライフル4発で撃墜！ミサイルは拳でパリィ',
               2.2,
               '#ff5544',
               'rgba(255, 50, 35, 0.92)',
@@ -5033,8 +5095,8 @@
         attackHeli.angle = (attackHeli.angle + ATTACK_HELI_ORBIT_SPEED * speedMod * dt) % (Math.PI * 2);
         syncAttackHeliOrbitPose(nowSec);
 
-        // Emit dark rising smoke when >50% beam damage taken
-        if (attackHeli.beamHitTime >= ATTACK_HELI_BEAM_KILL_TIME * 0.5) {
+        // Emit dark rising smoke when >= 50% rifle hits taken (2+ of 4 hits)
+        if (attackHeli.rifleHits >= Math.ceil(ATTACK_HELI_RIFLE_HITS_TO_KILL * 0.5)) {
           attackHeli.smokeAcc += dt * 22;
           while (attackHeli.smokeAcc >= 1) {
             attackHeli.smokeAcc -= 1;
@@ -5358,20 +5420,39 @@
       applyRadialBlast(m.pos, MISSILE_BLAST_RADIUS, isParried ? 2.45 : 1.95, !isParried);
     }
 
-    function triggerPlayerHit(m) {
+    function triggerPlayerHit(m, gaugePenalty = MISSILE_HEAD_DAMAGE_GAUGE, isMissile = true) {
       m.active = false;
       m.group.visible = false;
 
-      // Penalty: -15% beam gauge + screen/HUD shake + red vignette flash (no HP / no game over)
-      beamGauge = Math.max(0, beamGauge - MISSILE_HEAD_DAMAGE_GAUGE);
-      if (beamGauge < 100) {
-        beamReadyPlayed = false;
-        if (chargeShot.state === 'CHARGING') {
-          cancelChargeShot();
+      // Phase 5: Missile hit during 0.8s Charge Shot charging cancels charge & resets gauge to 50%
+      if (isMissile && chargeShot.state === 'CHARGING') {
+        cancelChargeShot();
+        if (pointerMode === 'charge') {
+          pointerMode = 'cancelled';
         }
-      }
-      if (beamGauge <= 0 && beam.active) {
-        stopBeam();
+        beamGauge = CHARGE_INTERRUPT_GAUGE;
+        beamReadyPlayed = false;
+        sound.playChargeInterrupt();
+        showHudPopup(
+          'CHARGE INTERRUPTED!!',
+          `BEAM GAUGE → ${CHARGE_INTERRUPT_GAUGE}%`,
+          1.6,
+          '#ff6644',
+          'rgba(255, 65, 35, 0.94)',
+          1
+        );
+      } else {
+        // Penalty: -15% (missile) or -10% (tank shell) beam gauge + shake + red vignette flash
+        beamGauge = Math.max(0, beamGauge - gaugePenalty);
+        if (beamGauge < 100) {
+          beamReadyPlayed = false;
+          if (chargeShot.state === 'CHARGING') {
+            cancelChargeShot();
+            if (pointerMode === 'charge') {
+              pointerMode = 'cancelled';
+            }
+          }
+        }
       }
       hudNeedsRedraw = true;
 
@@ -5492,6 +5573,19 @@
           }
           if (hitSomething) continue;
 
+          for (let gti = 0; gti < MAX_TANKS; gti++) {
+            const gt = tanks[gti];
+            if (gt.state !== 'ACTIVE') continue;
+            closestPointOnSegment(m.prevPos, m.pos, gt.pos, missileTmpVec);
+            const gtHitR = TANK_HIT_RADIUS + 0.03;
+            if (gt.pos.distanceToSquared(missileTmpVec) <= gtHitR * gtHitR) {
+              explodeMissile(m, true);
+              hitSomething = true;
+              break;
+            }
+          }
+          if (hitSomething) continue;
+
           const overTable =
             Math.abs(m.pos.x) <= TABLE_HALF + 0.02 &&
             Math.abs(m.pos.z - TABLE_CENTER_Z) <= TABLE_HALF + 0.02;
@@ -5545,6 +5639,890 @@
     }
 
     // =========================================================================
+    // Ground Tanks & Tank Shells (Phase 5: Max 2 Patrolling Road Units, 2-Hit,
+    // Slow Large Parryable Shells Every 4s, -10% Gauge on Hit, +800億円 Bonus)
+    // =========================================================================
+    const tankHullGeo = new THREE.BoxGeometry(0.022, 0.011, 0.034);
+    const tankTrackGeo = new THREE.BoxGeometry(0.0055, 0.0085, 0.036);
+    const tankTurretGeo = new THREE.BoxGeometry(0.016, 0.0085, 0.019);
+    const tankBarrelGeo = new THREE.CylinderGeometry(0.0022, 0.0028, 0.026, 6);
+    tankBarrelGeo.rotateX(Math.PI * 0.5);
+    tankBarrelGeo.translate(0, 0, -0.014);
+    const tankMuzzleTipGeo = new THREE.IcosahedronGeometry(0.0042, 1);
+    const tankLightGeo = new THREE.BoxGeometry(0.0045, 0.0035, 0.0035);
+    const tankTrackMat = new THREE.MeshLambertMaterial({ color: 0x161a18 });
+    const tankHeadlightMat = new THREE.MeshBasicMaterial({ color: 0xffd266 });
+
+    function createTankUnit(idx) {
+      const group = new THREE.Group();
+      const hullMat = new THREE.MeshLambertMaterial({ color: 0x3b4834, emissive: 0x0b1008 });
+      const turretMat = new THREE.MeshLambertMaterial({ color: 0x4b5a42, emissive: 0x0d120a });
+      const muzzleMat = new THREE.MeshBasicMaterial({ color: 0x55220e });
+      const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff4422 });
+
+      const hull = new THREE.Mesh(tankHullGeo, hullMat);
+      hull.position.y = 0.007;
+      const trackL = new THREE.Mesh(tankTrackGeo, tankTrackMat);
+      trackL.position.set(-0.0115, 0.0045, 0);
+      const trackR = new THREE.Mesh(tankTrackGeo, tankTrackMat);
+      trackR.position.set(0.0115, 0.0045, 0);
+      const headL = new THREE.Mesh(tankLightGeo, tankHeadlightMat);
+      headL.position.set(-0.007, 0.009, -0.0175);
+      const headR = new THREE.Mesh(tankLightGeo, tankHeadlightMat);
+      headR.position.set(0.007, 0.009, -0.0175);
+
+      const turretGroup = new THREE.Group();
+      turretGroup.position.set(0, 0.0155, 0.001);
+      const turretBox = new THREE.Mesh(tankTurretGeo, turretMat);
+      const beacon = new THREE.Mesh(tankLightGeo, beaconMat);
+      beacon.position.set(0, 0.006, 0.004);
+      const barrelPivot = new THREE.Group();
+      barrelPivot.position.set(0, 0.001, -0.008);
+      const barrel = new THREE.Mesh(tankBarrelGeo, turretMat);
+      const muzzleTip = new THREE.Mesh(tankMuzzleTipGeo, muzzleMat);
+      muzzleTip.position.set(0, 0, -0.027);
+      barrelPivot.add(barrel, muzzleTip);
+      turretGroup.add(turretBox, beacon, barrelPivot);
+
+      group.add(hull, trackL, trackR, headL, headR, turretGroup);
+      group.visible = false;
+      scene.add(group);
+
+      return {
+        index: idx,
+        state: 'WAITING', // 'WAITING' | 'ACTIVE' | 'RESPAWNING'
+        spawnTimer: TANK_SPAWN_DELAYS[idx % TANK_SPAWN_DELAYS.length],
+        hp: TANK_MAX_HP,
+        hitCooldown: 0,
+        hitFlash: 0,
+        smokeAcc: 0,
+        gridX: idx === 0 ? 0 : GRID_SIZE,
+        gridZ: idx === 0 ? 1 : GRID_SIZE - 1,
+        prevGridX: idx === 0 ? 0 : GRID_SIZE,
+        prevGridZ: idx === 0 ? 1 : GRID_SIZE - 1,
+        targetGridX: idx === 0 ? 1 : GRID_SIZE - 1,
+        targetGridZ: idx === 0 ? 1 : GRID_SIZE - 1,
+        segProgress: 0,
+        yaw: 0,
+        fireTimer: 2.2 + idx * 1.4,
+        pos: new THREE.Vector3(),
+        group,
+        turretGroup,
+        barrelPivot,
+        hullMat,
+        turretMat,
+        muzzleMat,
+        beacon
+      };
+    }
+
+    const tanks = [0, 1].map((idx) => createTankUnit(idx));
+    const tankTmpVec = new THREE.Vector3();
+    const tankMuzzleWorld = new THREE.Vector3();
+    const TANK_DIRS = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1]
+    ];
+
+    function roadGridToWorldX(gx) {
+      return (gx - GRID_SIZE * 0.5) * CELL_SIZE;
+    }
+
+    function roadGridToWorldZ(gz) {
+      return TABLE_CENTER_Z + (gz - GRID_SIZE * 0.5) * CELL_SIZE;
+    }
+
+    function isFuelTankBlockingIntersection(gx, gz) {
+      if (gx === 3 && gz === 4 && fuelTanks[0] && fuelTanks[0].intact) return true;
+      if (gx === 5 && gz === 4 && fuelTanks[1] && fuelTanks[1].intact) return true;
+      return false;
+    }
+
+    function pickNextTankTarget(t) {
+      const straightX = t.gridX - t.prevGridX;
+      const straightZ = t.gridZ - t.prevGridZ;
+      const candidates = [];
+      const fallback = [];
+
+      for (let i = 0; i < TANK_DIRS.length; i++) {
+        const dx = TANK_DIRS[i][0];
+        const dz = TANK_DIRS[i][1];
+        const nx = t.gridX + dx;
+        const nz = t.gridZ + dz;
+        if (nx < 0 || nx > GRID_SIZE || nz < 0 || nz > GRID_SIZE) continue;
+        if (isFuelTankBlockingIntersection(nx, nz)) continue;
+
+        let occupied = false;
+        for (let oi = 0; oi < MAX_TANKS; oi++) {
+          const other = tanks[oi];
+          if (other === t || other.state !== 'ACTIVE') continue;
+          if ((other.targetGridX === nx && other.targetGridZ === nz) || (other.gridX === nx && other.gridZ === nz)) {
+            occupied = true;
+            break;
+          }
+        }
+        if (occupied) {
+          fallback.push([nx, nz]);
+          continue;
+        }
+        const isReverse = (nx === t.prevGridX && nz === t.prevGridZ);
+        if (isReverse) {
+          fallback.push([nx, nz]);
+        } else {
+          // Slight preference for continuing straight down the avenue
+          const isStraight = (dx === straightX && dz === straightZ);
+          candidates.push([nx, nz]);
+          if (isStraight) candidates.push([nx, nz]);
+        }
+      }
+
+      const pool = candidates.length > 0 ? candidates : fallback;
+      if (pool.length === 0) {
+        t.targetGridX = t.gridX;
+        t.targetGridZ = t.gridZ;
+        return;
+      }
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      t.prevGridX = t.gridX;
+      t.prevGridZ = t.gridZ;
+      t.targetGridX = pick[0];
+      t.targetGridZ = pick[1];
+    }
+
+    function spawnTankUnit(t) {
+      const startSlots = [
+        { gx: 0, gz: 1, tx: 1, tz: 1 },
+        { gx: GRID_SIZE, gz: GRID_SIZE - 1, tx: GRID_SIZE - 1, tz: GRID_SIZE - 1 },
+        { gx: 0, gz: GRID_SIZE - 1, tx: 1, tz: GRID_SIZE - 1 },
+        { gx: GRID_SIZE, gz: 1, tx: GRID_SIZE - 1, tz: 1 }
+      ];
+      const slot = startSlots[(t.index + Math.floor(Math.random() * 2) * 2) % startSlots.length];
+      t.state = 'ACTIVE';
+      t.hp = TANK_MAX_HP;
+      t.hitCooldown = 0;
+      t.hitFlash = 0;
+      t.smokeAcc = 0;
+      t.gridX = slot.gx;
+      t.gridZ = slot.gz;
+      t.prevGridX = slot.gx;
+      t.prevGridZ = slot.gz;
+      t.targetGridX = slot.tx;
+      t.targetGridZ = slot.tz;
+      t.segProgress = 0;
+      t.fireTimer = 2.6 + t.index * 1.1;
+      t.pos.set(roadGridToWorldX(t.gridX), TABLE_Y + 0.008, roadGridToWorldZ(t.gridZ));
+      t.yaw = Math.atan2(-(t.targetGridX - t.gridX), -(t.targetGridZ - t.gridZ));
+      t.hullMat.emissive.setHex(0x0b1008);
+      t.turretMat.emissive.setHex(0x0d120a);
+      t.muzzleMat.color.setHex(0x55220e);
+      t.group.position.copy(t.pos);
+      t.group.rotation.set(0, t.yaw, 0);
+      t.group.visible = true;
+    }
+
+    function resetTanks() {
+      for (let i = 0; i < MAX_TANKS; i++) {
+        const t = tanks[i];
+        t.state = 'WAITING';
+        t.spawnTimer = TANK_SPAWN_DELAYS[i % TANK_SPAWN_DELAYS.length];
+        t.hp = TANK_MAX_HP;
+        t.hitCooldown = 0;
+        t.hitFlash = 0;
+        t.smokeAcc = 0;
+        t.group.visible = false;
+      }
+    }
+
+    function destroyTank(t) {
+      t.state = 'RESPAWNING';
+      t.spawnTimer = TANK_RESPAWN_DELAY;
+      t.group.visible = false;
+
+      spawnBlastBurst(t.pos, t.pos, 1.35);
+      spawnShockwave(t.pos, UP_AXIS, 0.02, 0.19, 0.32, 0xffaa33);
+      spawnShockwave(t.pos, UP_AXIS, 0.015, 0.13, 0.22, 0xffee88);
+
+      blastFlashLight.position.set(t.pos.x, t.pos.y + 0.03, t.pos.z);
+      blastFlashLight.color.setHex(0xff9933);
+      blastFlashLight.visible = true;
+      blastFlashIntensity = Math.max(blastFlashIntensity, 8.2);
+
+      sound.playTankExplosion();
+
+      if (gameState === 'PLAYING') {
+        totalDamage += TANK_REWARD_DAMAGE;
+        hudPulse = Math.max(hudPulse, 1.0);
+        hudNeedsRedraw = true;
+        showHudPopup(
+          'TANK DESTROYED!!',
+          `+${TANK_REWARD_DAMAGE.toLocaleString('ja-JP')}億円 BONUS`,
+          2.0,
+          '#ffae42',
+          'rgba(255, 130, 30, 0.95)',
+          1
+        );
+      }
+    }
+
+    function damageTank(t, amount = 1, handRef = null, ignoreCooldown = false) {
+      if (gameState !== 'PLAYING' || t.state !== 'ACTIVE') return false;
+      if (!ignoreCooldown && t.hitCooldown > 0) return false;
+
+      t.hp -= amount;
+      t.hitCooldown = TANK_HIT_COOLDOWN;
+      t.hitFlash = 0.18;
+
+      if (t.hp <= 0) {
+        destroyTank(t);
+        if (handRef) pulseHandHaptics(handRef, 0.92, 110, 0);
+        return true;
+      }
+
+      spawnSparksOnly(t.pos, 16, 1.05);
+      spawnBurst(t.pos, zeroVec, 0.55);
+      sound.playTankHit();
+      if (handRef) pulseHandHaptics(handRef, 0.68, 70, 0);
+      return true;
+    }
+
+    function damageTanksInRadius(origin, radius, amount = 1) {
+      let hits = 0;
+      for (let i = 0; i < MAX_TANKS; i++) {
+        const t = tanks[i];
+        if (t.state !== 'ACTIVE') continue;
+        const reach = radius + TANK_HIT_RADIUS;
+        if (t.pos.distanceToSquared(origin) <= reach * reach) {
+          if (damageTank(t, amount, null, true)) hits++;
+        }
+      }
+      return hits;
+    }
+
+    function damageTanksInSegment(segA, segB, radius, amount = 2, outHitSum = null) {
+      let hits = 0;
+      for (let i = 0; i < MAX_TANKS; i++) {
+        const t = tanks[i];
+        if (t.state !== 'ACTIVE') continue;
+        closestPointOnSegment(segA, segB, t.pos, tankTmpVec);
+        const reach = radius + TANK_HIT_RADIUS;
+        if (t.pos.distanceToSquared(tankTmpVec) <= reach * reach) {
+          if (damageTank(t, amount, null, true)) {
+            if (outHitSum) outHitSum.add(t.pos);
+            hits++;
+          }
+        }
+      }
+      return hits;
+    }
+
+    function checkTanksFistHit(prevPos, currPos, vel, speed, handRef) {
+      if (gameState !== 'PLAYING' || speed < FIST_MIN_SPEED) return;
+      for (let i = 0; i < MAX_TANKS; i++) {
+        const t = tanks[i];
+        if (t.state !== 'ACTIVE') continue;
+        closestPointOnSegment(prevPos, currPos, t.pos, tankTmpVec);
+        const hitR = FIST_RADIUS + TANK_HIT_RADIUS + 0.01;
+        if (t.pos.distanceToSquared(tankTmpVec) <= hitR * hitR) {
+          damageTank(t, 1, handRef, false);
+        }
+      }
+    }
+
+    function checkTanksRifleHit(segA, segB, dir) {
+      for (let i = 0; i < MAX_TANKS; i++) {
+        const t = tanks[i];
+        if (t.state !== 'ACTIVE') continue;
+        closestPointOnSegment(segA, segB, t.pos, tankTmpVec);
+        const hitR = RIFLE_HIT_RADIUS + TANK_HIT_RADIUS;
+        if (t.pos.distanceToSquared(tankTmpVec) <= hitR * hitR) {
+          damageTank(t, 1, null, true);
+        }
+      }
+    }
+
+    // Pooled Tank Shells (Large, slow glowing artillery shells; parryable & dodgeable)
+    const tankShellCoreGeo = new THREE.IcosahedronGeometry(0.0155, 1);
+    const tankShellInnerGeo = new THREE.IcosahedronGeometry(0.0095, 1);
+    const tankShellHaloGeo = new THREE.IcosahedronGeometry(0.028, 1);
+
+    const tankShellPool = [];
+    for (let i = 0; i < MAX_TANK_SHELLS; i++) {
+      const group = new THREE.Group();
+      const coreMat = new THREE.MeshBasicMaterial({ color: 0xff7718 });
+      const innerMat = new THREE.MeshBasicMaterial({ color: 0xfff4c2 });
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: 0xff4410,
+        transparent: true,
+        opacity: 0.58,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const core = new THREE.Mesh(tankShellCoreGeo, coreMat);
+      const inner = new THREE.Mesh(tankShellInnerGeo, innerMat);
+      const halo = new THREE.Mesh(tankShellHaloGeo, haloMat);
+      group.add(core, inner, halo);
+      group.visible = false;
+      scene.add(group);
+
+      tankShellPool.push({
+        active: false,
+        state: 'ENEMY', // 'ENEMY' | 'PARRIED'
+        group,
+        coreMat,
+        innerMat,
+        haloMat,
+        halo,
+        pos: new THREE.Vector3(),
+        prevPos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        dir: new THREE.Vector3(0, 1, 0),
+        distToTarget: 1.0,
+        traveled: 0,
+        passedHead: false,
+        trailAcc: 0
+      });
+    }
+
+    function clearTankShells() {
+      for (let i = 0; i < MAX_TANK_SHELLS; i++) {
+        tankShellPool[i].active = false;
+        tankShellPool[i].group.visible = false;
+      }
+    }
+
+    function spawnTankShell(t) {
+      let slot = null;
+      for (let i = 0; i < MAX_TANK_SHELLS; i++) {
+        if (!tankShellPool[i].active) {
+          slot = tankShellPool[i];
+          break;
+        }
+      }
+      if (!slot) return;
+
+      t.barrelPivot.updateWorldMatrix(true, false);
+      tankMuzzleWorld.set(0, 0, -0.028).applyMatrix4(t.barrelPivot.matrixWorld);
+
+      getPlayerHeadPosition(playerHeadPos);
+      slot.dir.subVectors(playerHeadPos, tankMuzzleWorld);
+      const dist = slot.dir.length();
+      if (dist < 0.08) return;
+      slot.dir.multiplyScalar(1 / dist);
+
+      slot.active = true;
+      slot.state = 'ENEMY';
+      slot.pos.copy(tankMuzzleWorld);
+      slot.prevPos.copy(tankMuzzleWorld);
+      slot.vel.copy(slot.dir).multiplyScalar(TANK_SHELL_SPEED);
+      slot.distToTarget = dist;
+      slot.traveled = 0;
+      slot.passedHead = false;
+      slot.trailAcc = 0;
+
+      slot.coreMat.color.setHex(0xff7718);
+      slot.innerMat.color.setHex(0xfff4c2);
+      slot.haloMat.color.setHex(0xff4410);
+
+      slot.group.position.copy(slot.pos);
+      slot.group.visible = true;
+
+      spawnSparksOnly(tankMuzzleWorld, 10, 0.85);
+      sound.playTankFire();
+    }
+
+    function checkTankShellParry(prevPos, currPos, vel, speed, handRef) {
+      if (gameState !== 'PLAYING' || speed < MISSILE_PARRY_MIN_SPEED) return false;
+      let parriedAny = false;
+
+      for (let i = 0; i < MAX_TANK_SHELLS; i++) {
+        const s = tankShellPool[i];
+        if (!s.active || s.state !== 'ENEMY') continue;
+
+        closestPointOnSegment(prevPos, currPos, s.pos, tankTmpVec);
+        const hitR = FIST_RADIUS + TANK_SHELL_PARRY_HIT_RADIUS;
+        if (s.pos.distanceToSquared(tankTmpVec) > hitR * hitR) continue;
+
+        s.state = 'PARRIED';
+        s.dir.copy(vel).normalize();
+        const retSpeed = Math.max(MISSILE_PARRY_MIN_RETURN_SPEED, Math.min(MISSILE_PARRY_MAX_RETURN_SPEED, speed * 1.45));
+        s.vel.copy(s.dir).multiplyScalar(retSpeed);
+        s.traveled = 0;
+        s.passedHead = true;
+
+        s.coreMat.color.setHex(0x66f2ff);
+        s.innerMat.color.setHex(0xffffff);
+        s.haloMat.color.setHex(0x44dcff);
+
+        spawnShockwave(s.pos, s.dir, 0.02, 0.16, 0.22, 0x88f4ff);
+        spawnSparksOnly(s.pos, 20, 1.25);
+        sound.playMissileParry();
+        if (handRef) pulseHandHaptics(handRef, 0.96, 115, 0);
+        parriedAny = true;
+      }
+      return parriedAny;
+    }
+
+    function explodeTankShell(s, isParried) {
+      s.active = false;
+      s.group.visible = false;
+
+      spawnBlastBurst(s.pos, s.pos, isParried ? 1.3 : 1.05);
+      spawnShockwave(s.pos, UP_AXIS, 0.02, TANK_SHELL_BLAST_RADIUS * 1.45, 0.30, isParried ? 0x88eeff : 0xff8822);
+
+      blastFlashLight.position.copy(s.pos);
+      blastFlashLight.color.setHex(isParried ? 0x99eeff : 0xff9933);
+      blastFlashLight.visible = true;
+      blastFlashIntensity = Math.max(blastFlashIntensity, isParried ? 7.8 : 6.4);
+
+      sound.playMissileExplosion();
+      applyRadialBlast(s.pos, TANK_SHELL_BLAST_RADIUS, isParried ? 2.45 : 1.95, !isParried);
+    }
+
+    function updateTanks(dt, nowSec) {
+      getPlayerHeadPosition(playerHeadPos);
+
+      for (let i = 0; i < MAX_TANKS; i++) {
+        const t = tanks[i];
+
+        if (t.state === 'WAITING' || t.state === 'RESPAWNING') {
+          if (gameState === 'PLAYING') {
+            t.spawnTimer -= dt;
+            if (t.spawnTimer <= 0) {
+              spawnTankUnit(t);
+            }
+          }
+          continue;
+        }
+
+        if (t.hitCooldown > 0) {
+          t.hitCooldown = Math.max(0, t.hitCooldown - dt);
+        }
+        if (t.hitFlash > 0) {
+          t.hitFlash = Math.max(0, t.hitFlash - dt);
+          t.hullMat.emissive.setRGB(0.9, 0.28, 0.08);
+          t.turretMat.emissive.setRGB(0.9, 0.28, 0.08);
+        } else if (t.hp === 1) {
+          t.hullMat.emissive.setHex(0x2d1206);
+          t.turretMat.emissive.setHex(0x2d1206);
+        } else {
+          t.hullMat.emissive.setHex(0x0b1008);
+          t.turretMat.emissive.setHex(0x0d120a);
+        }
+
+        // Advance smoothly between grid road intersections
+        t.segProgress += (TANK_SPEED / CELL_SIZE) * dt;
+        while (t.segProgress >= 1.0) {
+          t.segProgress -= 1.0;
+          t.gridX = t.targetGridX;
+          t.gridZ = t.targetGridZ;
+          pickNextTankTarget(t);
+        }
+
+        const x0 = roadGridToWorldX(t.gridX);
+        const z0 = roadGridToWorldZ(t.gridZ);
+        const x1 = roadGridToWorldX(t.targetGridX);
+        const z1 = roadGridToWorldZ(t.targetGridZ);
+        t.pos.set(
+          x0 + (x1 - x0) * t.segProgress,
+          TABLE_Y + 0.008,
+          z0 + (z1 - z0) * t.segProgress
+        );
+
+        const moveDx = x1 - x0;
+        const moveDz = z1 - z0;
+        if (moveDx * moveDx + moveDz * moveDz > 1e-6) {
+          const desiredYaw = Math.atan2(-moveDx, -moveDz);
+          let diff = desiredYaw - t.yaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          t.yaw += diff * Math.min(1, dt * 8.0);
+        }
+
+        t.group.position.copy(t.pos);
+        t.group.rotation.set(0, t.yaw, 0);
+        t.beacon.visible = Math.sin(nowSec * 12.0 + i * 2.5) > 0.0;
+
+        // Rotate turret & pitch barrel toward player head
+        const toHeadX = playerHeadPos.x - t.pos.x;
+        const toHeadY = playerHeadPos.y - (t.pos.y + 0.016);
+        const toHeadZ = playerHeadPos.z - t.pos.z;
+        const worldTurretYaw = Math.atan2(-toHeadX, -toHeadZ);
+        t.turretGroup.rotation.y = worldTurretYaw - t.yaw;
+        const horizDist = Math.hypot(toHeadX, toHeadZ) || 0.001;
+        const elevPitch = Math.max(0.05, Math.min(1.05, Math.atan2(toHeadY, horizDist)));
+        t.barrelPivot.rotation.x = elevPitch;
+
+        // Emit dark smoke when damaged (1 HP remaining)
+        if (t.hp === 1) {
+          t.smokeAcc += dt * 16;
+          while (t.smokeAcc >= 1) {
+            t.smokeAcc -= 1;
+            spawnHeliSmoke(t.pos);
+          }
+        }
+
+        // Fire large slow shell every 4.0s with 0.55s glowing muzzle telegraph
+        if (gameState === 'PLAYING') {
+          t.fireTimer -= dt;
+          if (t.fireTimer <= TANK_TELEGRAPH_TIME) {
+            const pulse = 0.5 + 0.5 * Math.sin(nowSec * 32.0);
+            t.muzzleMat.color.setRGB(1.0, 0.45 + pulse * 0.50, 0.10);
+          } else {
+            t.muzzleMat.color.setHex(0x55220e);
+          }
+          if (t.fireTimer <= 0) {
+            spawnTankShell(t);
+            t.fireTimer = TANK_FIRE_INTERVAL;
+          }
+        }
+      }
+    }
+
+    function updateTankShells(dt, nowSec) {
+      if (gameState !== 'PLAYING') return;
+      getPlayerHeadPosition(playerHeadPos);
+
+      for (let i = 0; i < MAX_TANK_SHELLS; i++) {
+        const s = tankShellPool[i];
+        if (!s.active) continue;
+
+        s.prevPos.copy(s.pos);
+
+        if (s.state === 'ENEMY') {
+          if (s.passedHead) {
+            s.vel.y += GRAVITY * 0.85 * dt;
+            s.dir.copy(s.vel).normalize();
+          }
+          const stepLen = s.vel.length() * dt;
+          s.pos.addScaledVector(s.vel, dt);
+          s.traveled += stepLen;
+
+          if (!s.passedHead) {
+            closestPointOnSegment(s.prevPos, s.pos, playerHeadPos, tankTmpVec);
+            if (playerHeadPos.distanceToSquared(tankTmpVec) <= TANK_SHELL_HEAD_HIT_RADIUS * TANK_SHELL_HEAD_HIT_RADIUS) {
+              triggerPlayerHit(s, TANK_SHELL_HEAD_DAMAGE_GAUGE, false);
+              continue;
+            }
+            if (s.traveled >= s.distToTarget + 0.16) {
+              s.passedHead = true;
+            }
+          }
+
+          if (s.passedHead) {
+            let detonated = false;
+            for (let bi = 0; bi < blocks.length; bi++) {
+              const b = blocks[bi];
+              if (b.outOfBounds) continue;
+              closestPointOnSegment(s.prevPos, s.pos, b.pos, tankTmpVec);
+              const hitR = b.radius * 0.78 + 0.03;
+              if (b.pos.distanceToSquared(tankTmpVec) <= hitR * hitR) {
+                explodeTankShell(s, false);
+                detonated = true;
+                break;
+              }
+            }
+            if (detonated) continue;
+          }
+
+          const overTable =
+            Math.abs(s.pos.x) <= TABLE_HALF + 0.02 &&
+            Math.abs(s.pos.z - TABLE_CENTER_Z) <= TABLE_HALF + 0.02;
+          if ((overTable && s.pos.y <= TABLE_Y + 0.018 && s.passedHead) || s.pos.y <= 0.04 || s.traveled >= MISSILE_MAX_RANGE) {
+            explodeTankShell(s, false);
+            continue;
+          }
+        } else {
+          // PARRIED shell flies back fast, explodes on buildings, fuel tanks, ground tanks, or table
+          const stepLen = s.vel.length() * dt;
+          s.pos.addScaledVector(s.vel, dt);
+          s.traveled += stepLen;
+
+          let hitSomething = false;
+          for (let bi = 0; bi < blocks.length; bi++) {
+            const b = blocks[bi];
+            if (b.outOfBounds) continue;
+            closestPointOnSegment(s.prevPos, s.pos, b.pos, tankTmpVec);
+            const hitR = b.radius * 0.82 + 0.034;
+            if (b.pos.distanceToSquared(tankTmpVec) <= hitR * hitR) {
+              explodeTankShell(s, true);
+              hitSomething = true;
+              break;
+            }
+          }
+          if (hitSomething) continue;
+
+          for (let ti = 0; ti < fuelTanks.length; ti++) {
+            const tank = fuelTanks[ti];
+            if (!tank.intact) continue;
+            closestPointOnSegment(s.prevPos, s.pos, tank.pos, tankTmpVec);
+            const tHitR = tank.radius + 0.036;
+            if (tank.pos.distanceToSquared(tankTmpVec) <= tHitR * tHitR) {
+              explodeTankShell(s, true);
+              hitSomething = true;
+              break;
+            }
+          }
+          if (hitSomething) continue;
+
+          for (let gti = 0; gti < MAX_TANKS; gti++) {
+            const gt = tanks[gti];
+            if (gt.state !== 'ACTIVE') continue;
+            closestPointOnSegment(s.prevPos, s.pos, gt.pos, tankTmpVec);
+            const gtHitR = TANK_HIT_RADIUS + 0.035;
+            if (gt.pos.distanceToSquared(tankTmpVec) <= gtHitR * gtHitR) {
+              explodeTankShell(s, true);
+              hitSomething = true;
+              break;
+            }
+          }
+          if (hitSomething) continue;
+
+          const overTable =
+            Math.abs(s.pos.x) <= TABLE_HALF + 0.02 &&
+            Math.abs(s.pos.z - TABLE_CENTER_Z) <= TABLE_HALF + 0.02;
+          if ((overTable && s.pos.y <= TABLE_Y + 0.02) || s.pos.y <= 0.04 || s.traveled >= MISSILE_MAX_RANGE) {
+            explodeTankShell(s, true);
+            continue;
+          }
+        }
+
+        s.group.position.copy(s.pos);
+        const pulse = 0.88 + 0.30 * Math.sin(nowSec * 32 + i * 1.7);
+        s.halo.scale.setScalar(pulse);
+
+        s.trailAcc += dt * (s.state === 'PARRIED' ? 70 : 38);
+        while (s.trailAcc >= 1) {
+          s.trailAcc -= 1;
+          if (s.state === 'PARRIED') {
+            spawnChargeParticle(
+              s.pos.x + (Math.random() - 0.5) * 0.018,
+              s.pos.y + (Math.random() - 0.5) * 0.018,
+              s.pos.z + (Math.random() - 0.5) * 0.018,
+              -s.dir.x * 0.3 + (Math.random() - 0.5) * 0.2,
+              -s.dir.y * 0.3 + (Math.random() - 0.5) * 0.2,
+              -s.dir.z * 0.3 + (Math.random() - 0.5) * 0.2,
+              0.008 + Math.random() * 0.006,
+              0.18 + Math.random() * 0.10
+            );
+          } else {
+            const sp = sparkPool[sparkCursor];
+            sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
+            sp.active = true;
+            sp.pos.set(
+              s.pos.x + (Math.random() - 0.5) * 0.018,
+              s.pos.y + (Math.random() - 0.5) * 0.018,
+              s.pos.z + (Math.random() - 0.5) * 0.018
+            );
+            sp.vel.set(
+              -s.dir.x * 0.22 + (Math.random() - 0.5) * 0.25,
+              -s.dir.y * 0.22 + (Math.random() - 0.5) * 0.25,
+              -s.dir.z * 0.22 + (Math.random() - 0.5) * 0.25
+            );
+            sp.size = 0.008 + Math.random() * 0.005;
+            sp.maxLife = 0.18 + Math.random() * 0.14;
+            sp.life = sp.maxLife;
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // Bonus UFO Target (Phase 5: Single High-Speed Flyby at ~20s, Out of Fist
+    // Reach, 2 Rifle Hits or 1 Charge Shot = +3,000億円, No Penalty if Escapes)
+    // =========================================================================
+    const ufoGroup = new THREE.Group();
+    const ufoDiscMat = new THREE.MeshLambertMaterial({ color: 0x8ea4bd, emissive: 0x162638 });
+    const ufoDomeMat = new THREE.MeshBasicMaterial({ color: 0x6effcc, transparent: true, opacity: 0.92 });
+    const ufoHaloMat = new THREE.MeshBasicMaterial({
+      color: 0x44ffbb,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const ufoTopDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.062, 0.014, 16), ufoDiscMat);
+    ufoTopDisc.position.y = 0.005;
+    const ufoBotDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.026, 0.011, 16), ufoDiscMat);
+    ufoBotDisc.position.y = -0.006;
+    const ufoDome = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), ufoDomeMat);
+    ufoDome.position.y = 0.010;
+    const ufoGlowRing = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.0045, 6, 20), ufoHaloMat);
+    ufoGlowRing.rotation.x = Math.PI * 0.5;
+    const ufoRimLights = new THREE.Group();
+    const ufoLightGeo = new THREE.BoxGeometry(0.0085, 0.0065, 0.0085);
+    const ufoLightMatA = new THREE.MeshBasicMaterial({ color: 0x72ffe0 });
+    const ufoLightMatB = new THREE.MeshBasicMaterial({ color: 0xffee55 });
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      const bulb = new THREE.Mesh(ufoLightGeo, i % 2 === 0 ? ufoLightMatA : ufoLightMatB);
+      bulb.position.set(Math.cos(ang) * 0.056, 0.001, Math.sin(ang) * 0.056);
+      ufoRimLights.add(bulb);
+    }
+    ufoGroup.add(ufoTopDisc, ufoBotDisc, ufoDome, ufoGlowRing, ufoRimLights);
+    ufoGroup.visible = false;
+    scene.add(ufoGroup);
+
+    const ufoTmpVec = new THREE.Vector3();
+    const ufo = {
+      state: 'WAITING', // 'WAITING' | 'FLYING' | 'GONE'
+      hp: UFO_MAX_HP,
+      dirX: 1,
+      elapsed: 0,
+      hitFlash: 0,
+      smokeAcc: 0,
+      pos: new THREE.Vector3()
+    };
+
+    function resetUfo() {
+      ufo.state = 'WAITING';
+      ufo.hp = UFO_MAX_HP;
+      ufo.dirX = 1;
+      ufo.elapsed = 0;
+      ufo.hitFlash = 0;
+      ufo.smokeAcc = 0;
+      ufoDiscMat.emissive.setHex(0x162638);
+      ufoGroup.visible = false;
+    }
+
+    function explodeUfo() {
+      ufo.state = 'GONE';
+      ufoGroup.visible = false;
+
+      spawnBlastBurst(ufo.pos, ufo.pos, 1.8);
+      spawnShockwave(ufo.pos, UP_AXIS, 0.03, 0.34, 0.40, 0x6effc8);
+      spawnShockwave(ufo.pos, NEG_Z, 0.025, 0.30, 0.36, 0xffee66);
+
+      blastFlashLight.position.copy(ufo.pos);
+      blastFlashLight.color.setHex(0x72ffd0);
+      blastFlashLight.visible = true;
+      blastFlashIntensity = Math.max(blastFlashIntensity, 10.2);
+
+      for (let i = 0; i < 28; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const spd = 1.1 + Math.random() * 2.4;
+        spawnChargeParticle(
+          ufo.pos.x, ufo.pos.y, ufo.pos.z,
+          Math.sin(phi) * Math.cos(theta) * spd,
+          Math.cos(phi) * spd,
+          Math.sin(phi) * Math.sin(theta) * spd,
+          0.010 + Math.random() * 0.012,
+          0.25 + Math.random() * 0.30
+        );
+      }
+
+      sound.playUfoExplosion();
+
+      if (gameState === 'PLAYING') {
+        totalDamage += UFO_REWARD_DAMAGE;
+        hudPulse = 1.0;
+        hudNeedsRedraw = true;
+        showHudPopup(
+          'UFO DOWN!!',
+          `+${UFO_REWARD_DAMAGE.toLocaleString('ja-JP')}億円 BONUS`,
+          2.6,
+          '#6effc8',
+          'rgba(40, 255, 190, 0.96)',
+          2
+        );
+      }
+    }
+
+    function damageUfo(amount) {
+      if (gameState !== 'PLAYING' || ufo.state !== 'FLYING') return false;
+      ufo.hp -= amount;
+      ufo.hitFlash = 0.16;
+      if (ufo.hp <= 0) {
+        explodeUfo();
+        return true;
+      }
+      spawnSparksOnly(ufo.pos, 18, 1.25);
+      sound.playUfoHit();
+      return true;
+    }
+
+    function checkUfoRifleHit(segA, segB, dir) {
+      if (gameState !== 'PLAYING' || ufo.state !== 'FLYING') return false;
+      closestPointOnSegment(segA, segB, ufo.pos, ufoTmpVec);
+      const hitR = RIFLE_HIT_RADIUS + UFO_HIT_RADIUS;
+      if (ufo.pos.distanceToSquared(ufoTmpVec) <= hitR * hitR) {
+        return damageUfo(1);
+      }
+      return false;
+    }
+
+    function checkUfoChargeHit(segA, segB, blastRadius = CHARGE_BLAST_RADIUS) {
+      if (gameState !== 'PLAYING' || ufo.state !== 'FLYING') return false;
+      closestPointOnSegment(segA, segB, ufo.pos, ufoTmpVec);
+      const hitR = blastRadius + UFO_HIT_RADIUS;
+      if (ufo.pos.distanceToSquared(ufoTmpVec) <= hitR * hitR) {
+        return damageUfo(UFO_MAX_HP);
+      }
+      return false;
+    }
+
+    function updateUfo(dt, nowSec) {
+      if (ufo.state === 'GONE') return;
+
+      if (ufo.state === 'WAITING') {
+        if (gameState === 'PLAYING' && (GAME_DURATION - timeLeft) >= UFO_SPAWN_TIME) {
+          ufo.state = 'FLYING';
+          ufo.hp = UFO_MAX_HP;
+          ufo.dirX = Math.random() < 0.5 ? 1 : -1;
+          ufo.elapsed = 0;
+          ufo.hitFlash = 0;
+          ufo.smokeAcc = 0;
+          ufo.pos.set(-ufo.dirX * UFO_SPAN_HALF_X, TABLE_Y + UFO_ALTITUDE, UFO_Z);
+          ufoGroup.position.copy(ufo.pos);
+          ufoGroup.visible = true;
+          sound.playUfoFlyby();
+        }
+        return;
+      }
+
+      ufo.elapsed += dt;
+      const frac = ufo.elapsed / UFO_CROSS_DURATION;
+      if (frac >= 1.0) {
+        // Escaped cleanly: just vanish with zero penalty
+        ufo.state = 'GONE';
+        ufoGroup.visible = false;
+        return;
+      }
+
+      const x = -ufo.dirX * UFO_SPAN_HALF_X + ufo.dirX * (UFO_SPAN_HALF_X * 2) * frac;
+      const y = TABLE_Y + UFO_ALTITUDE + Math.sin(ufo.elapsed * 7.5) * 0.032;
+      ufo.pos.set(x, y, UFO_Z);
+
+      ufoGroup.position.copy(ufo.pos);
+      ufoGroup.rotation.set(
+        Math.sin(nowSec * 9.0) * 0.14,
+        0,
+        -ufo.dirX * 0.18 + Math.cos(nowSec * 8.0) * 0.10
+      );
+      ufoRimLights.rotation.y = nowSec * 14.0;
+      const glowPulse = 0.85 + 0.25 * Math.sin(nowSec * 22.0);
+      ufoGlowRing.scale.setScalar(glowPulse);
+
+      if (ufo.hitFlash > 0) {
+        ufo.hitFlash = Math.max(0, ufo.hitFlash - dt);
+        ufoDiscMat.emissive.setRGB(1.0, 0.55, 0.22);
+      } else {
+        ufoDiscMat.emissive.setHex(0x162638);
+      }
+
+      if (ufo.hp === 1) {
+        ufo.smokeAcc += dt * 28;
+        while (ufo.smokeAcc >= 1) {
+          ufo.smokeAcc -= 1;
+          spawnSparksOnly(ufo.pos, 1, 0.7);
+        }
+      }
+    }
+
+    // =========================================================================
     // Game Flow Control
     // =========================================================================
     const tmpMat = new THREE.Matrix4();
@@ -5580,7 +6558,7 @@
     }
 
     function resetCity() {
-      stopBeam();
+      resetBeamRifle();
       resetChargeShot();
 
       for (let i = 0; i < buildings.length; i++) {
@@ -5630,6 +6608,9 @@
       resetHelicopter();
       resetAttackHelicopter();
       clearMissiles();
+      resetTanks();
+      clearTankShells();
+      resetUfo();
 
       clearParticles();
       totalDamage = 0;
@@ -5680,9 +6661,13 @@
     resetCity();
 
     // =========================================================================
-    // Lightweight Custom Destruction Physics
+    // Lightweight Custom Destruction Physics (Phase 5: Weighty Mass & Settling)
     // =========================================================================
-    function wakeBlock(block, impX, impY, impZ, angX, angY, angZ, dominoDepth, cascadeUp, fromBeam = false, maxSpd = 2.8) {
+    function wakeBlock(
+      block, impX, impY, impZ, angX, angY, angZ,
+      dominoDepth, cascadeUp, fromBeam = false,
+      maxSpd = BLOCK_MAX_SPEED, maxUpVel = BLOCK_MAX_UP_VEL
+    ) {
       const wasSleeping = block.sleeping;
       block.sleeping = false;
       block.bounced = false;
@@ -5697,7 +6682,10 @@
       block.vel.y += impY;
       block.vel.z += impZ;
 
-      // Cap extreme speeds so blocks stay visually readable and weighty
+      // Cap upward launch and total speed so blocks topple heavily instead of scattering like confetti
+      if (block.vel.y > maxUpVel) {
+        block.vel.y = maxUpVel;
+      }
       const spdSq = block.vel.lengthSq();
       if (spdSq > maxSpd * maxSpd) {
         block.vel.multiplyScalar(maxSpd / Math.sqrt(spdSq));
@@ -5706,8 +6694,12 @@
       block.angVel.x += angX;
       block.angVel.y += angY;
       block.angVel.z += angZ;
+      const angSq = block.angVel.lengthSq();
+      if (angSq > BLOCK_MAX_ANG_SPEED * BLOCK_MAX_ANG_SPEED) {
+        block.angVel.multiplyScalar(BLOCK_MAX_ANG_SPEED / Math.sqrt(angSq));
+      }
 
-      // Wake all upper blocks in the same building so the stack collapses naturally
+      // Wake all upper blocks in the same building so the stack collapses heavily
       if (cascadeUp) {
         const bldg = buildings[block.buildingIndex];
         for (let i = block.floorIndex + 1; i < bldg.blocks.length; i++) {
@@ -5720,19 +6712,27 @@
             if (fromBeam || block.beamAffected) {
               upper.beamAffected = true;
             }
-            // Upper floors lag slightly behind the swept lower floor and tip over with weight
-            const follow = Math.max(0.22, 0.56 - floorsAbove * 0.14);
+            // Upper floors lag behind pushed lower floor and tip over with concrete weight
+            const follow = Math.max(0.18, 0.46 - floorsAbove * 0.11);
             upper.vel.set(
-              impX * follow + (Math.random() - 0.5) * 0.12,
-              Math.max(0.03, impY * 0.28),
-              impZ * follow + (Math.random() - 0.5) * 0.12
+              impX * follow + (Math.random() - 0.5) * 0.08,
+              Math.min(maxUpVel * 0.55, Math.max(0.01, impY * 0.18)),
+              impZ * follow + (Math.random() - 0.5) * 0.08
             );
-            // Tipping torque perpendicular to horizontal impulse
+            const uSpdSq = upper.vel.lengthSq();
+            if (uSpdSq > maxSpd * maxSpd) {
+              upper.vel.multiplyScalar(maxSpd / Math.sqrt(uSpdSq));
+            }
+            // Tipping torque perpendicular to horizontal push
             upper.angVel.set(
-              impZ * 1.9 + (Math.random() - 0.5) * 1.4,
-              (Math.random() - 0.5) * 1.8,
-              -impX * 1.9 + (Math.random() - 0.5) * 1.4
+              impZ * 2.5 + (Math.random() - 0.5) * 0.9,
+              (Math.random() - 0.5) * 0.9,
+              -impX * 2.5 + (Math.random() - 0.5) * 0.9
             );
+            const uAngSq = upper.angVel.lengthSq();
+            if (uAngSq > BLOCK_MAX_ANG_SPEED * BLOCK_MAX_ANG_SPEED) {
+              upper.angVel.multiplyScalar(BLOCK_MAX_ANG_SPEED / Math.sqrt(uAngSq));
+            }
           }
         }
       }
@@ -5756,12 +6756,16 @@
       const speed = vel.length();
       if (speed < MISSILE_PARRY_MIN_SPEED) return;
 
-      // Phase 4: Missile parry (>= 0.5m/s), Attack Heli metallic deflection, and News Heli swat (>= 0.72m/s)
+      // Phase 4+5: Missile/Tank-Shell parry (>= 0.5m/s), Attack Heli metallic deflection, and News Heli swat (>= 0.72m/s)
       checkMissileParry(prevPos, currPos, vel, speed, handRef);
+      checkTankShellParry(prevPos, currPos, vel, speed, handRef);
       checkAttackHeliFistHit(prevPos, currPos, vel, speed, handRef);
       checkHelicopterFistHit(prevPos, currPos, vel, speed, handRef);
 
       if (speed < FIST_MIN_SPEED) return;
+
+      // Phase 5: Fist smash against patrolling ground tanks (>= FIST_MIN_SPEED)
+      checkTanksFistHit(prevPos, currPos, vel, speed, handRef);
 
       // Check fist punches against intact fuel tanks
       for (let ti = 0; ti < fuelTanks.length; ti++) {
@@ -5819,17 +6823,17 @@
           const baseResist = b.isTower
             ? (b.floorIndex === 0 ? 0.65 : 0.82)
             : (b.floorIndex === 0 ? 0.80 : 1.0);
-          const pushScale = Math.min(1.85, 0.52 + speed * 0.50) * baseResist;
-          const impX = (vel.x * 0.50 + (dx / dist) * 0.22 * pushScale) * baseResist;
-          const impY = Math.max(0.12, (vel.y * 0.32 + 0.20 * pushScale) * baseResist);
-          const impZ = (vel.z * 0.50 + (dz / dist) * 0.22 * pushScale) * baseResist;
+          const pushScale = Math.min(1.05, 0.34 + speed * 0.28) * baseResist;
+          const impX = (vel.x * 0.28 + (dx / dist) * 0.14 * pushScale) * baseResist;
+          const impY = Math.max(0.02, Math.min(0.32, (vel.y * 0.14 + 0.08 * pushScale) * baseResist));
+          const impZ = (vel.z * 0.28 + (dz / dist) * 0.14 * pushScale) * baseResist;
 
-          const angX = impZ * 2.8 + (Math.random() - 0.5) * 3.0;
-          const angY = (Math.random() - 0.5) * 3.6;
-          const angZ = -impX * 2.8 + (Math.random() - 0.5) * 3.0;
+          const angX = impZ * 3.5 + (Math.random() - 0.5) * 1.4;
+          const angY = (Math.random() - 0.5) * 1.5;
+          const angZ = -impX * 3.5 + (Math.random() - 0.5) * 1.4;
 
           const wasSleeping = b.sleeping;
-          wakeBlock(b, impX, impY, impZ, angX, angY, angZ, 0, true, false);
+          wakeBlock(b, impX, impY, impZ, angX, angY, angZ, 0, true, false, BLOCK_MAX_SPEED, BLOCK_MAX_UP_VEL);
           hitCount++;
 
           if (wasSleeping) {
@@ -5854,11 +6858,14 @@
         const b = blocks[i];
         if (b.sleeping) continue;
 
-        b.vel.y += GRAVITY * dt;
-        // Subtle air drag
-        const airDrag = Math.pow(0.86, dt);
+        // Heavier gravity + extra downward pull when descending for solid settling mass
+        const gravScale = b.vel.y < 0 ? BLOCK_SETTLE_GRAVITY_MULT : 1.0;
+        b.vel.y += GRAVITY * gravScale * dt;
+        // Stronger mid-air drag & angular damping so blocks topple heavily rather than flying wildly
+        const airDrag = Math.pow(BLOCK_AIR_DRAG, dt);
         b.vel.x *= airDrag;
         b.vel.z *= airDrag;
+        b.angVel.multiplyScalar(Math.pow(BLOCK_ANG_AIR_DRAG, dt));
 
         b.pos.x += b.vel.x * dt;
         b.pos.y += b.vel.y * dt;
@@ -5887,25 +6894,25 @@
           const minY = TABLE_Y + supportY;
           if (b.pos.y <= minY) {
             b.pos.y = minY;
-            if (!b.bounced && b.vel.y < -0.18) {
-              // Single small bounce on diorama table surface
-              const impact = Math.min(1.0, Math.abs(b.vel.y) / 2.2);
-              b.vel.y = -b.vel.y * 0.26;
-              b.vel.x *= 0.62;
-              b.vel.z *= 0.62;
-              b.angVel.multiplyScalar(0.55);
+            if (!b.bounced && b.vel.y < -0.22) {
+              // Heavy low-restitution thud on diorama table surface
+              const impact = Math.min(1.0, Math.abs(b.vel.y) / 1.8);
+              b.vel.y = -b.vel.y * BLOCK_BOUNCE_RESTITUTION;
+              b.vel.x *= 0.38;
+              b.vel.z *= 0.38;
+              b.angVel.multiplyScalar(0.35);
               b.bounced = true;
               sound.playBounce(impact);
               if (impact > 0.25) {
                 spawnBurst(b.pos, b.vel, 0.35);
               }
             } else {
-              // Settling friction after single bounce
+              // Strong settling friction on table surface
               b.vel.y = 0;
-              const groundFric = Math.pow(0.015, dt);
+              const groundFric = Math.pow(BLOCK_GROUND_FRICTION, dt);
               b.vel.x *= groundFric;
               b.vel.z *= groundFric;
-              b.angVel.multiplyScalar(Math.pow(0.02, dt));
+              b.angVel.multiplyScalar(Math.pow(BLOCK_GROUND_ANG_FRICTION, dt));
               b.bounced = true;
             }
           }
@@ -6003,25 +7010,27 @@
                 const d = tmpVecB.length() || 0.001;
                 tmpVecB.multiplyScalar(1 / d);
 
-                const impX = a.vel.x * 0.36 + tmpVecB.x * 0.18;
-                const impY = Math.max(0.06, a.vel.y * 0.15 + 0.08);
-                const impZ = a.vel.z * 0.36 + tmpVecB.z * 0.18;
+                const impX = a.vel.x * 0.32 + tmpVecB.x * 0.14;
+                const impY = Math.max(0.02, a.vel.y * 0.10 + 0.04);
+                const impZ = a.vel.z * 0.32 + tmpVecB.z * 0.14;
 
                 wakeBlock(
                   t,
                   impX, impY, impZ,
-                  impZ * 2.4 + (Math.random() - 0.5) * 1.6,
-                  (Math.random() - 0.5) * 2.0,
-                  -impX * 2.4 + (Math.random() - 0.5) * 1.6,
+                  impZ * 2.8 + (Math.random() - 0.5) * 1.1,
+                  (Math.random() - 0.5) * 1.1,
+                  -impX * 2.8 + (Math.random() - 0.5) * 1.1,
                   a.dominoDepth + 1,
                   true,
-                  a.beamAffected
+                  a.beamAffected,
+                  BLOCK_MAX_SPEED * 0.82,
+                  BLOCK_MAX_UP_VEL * 0.65
                 );
 
                 // Heavy momentum transfer damping on incoming block
-                a.vel.multiplyScalar(0.5);
+                a.vel.multiplyScalar(0.35);
                 spawnBurst(t.pos, t.vel, 0.45);
-                sound.playCrash(Math.min(0.7, Math.sqrt(speedSq) * 0.42), true);
+                sound.playCrash(Math.min(0.7, Math.sqrt(speedSq) * 0.55), true);
                 break;
               }
             }
@@ -6035,9 +7044,10 @@
     }
 
     // =========================================================================
-    // Giant God Warrior Beam Update, Slicing & Red-Hot Delayed Detonation
+    // Beam Rifle (Phase 5: Single-Shot 4m Piercing Bolt, 0.35s CD, -8% Gauge,
+    // 0.05m Narrow Line + Molten Cut Seam Preservation)
     // =========================================================================
-    const standingBuf = [];
+    const rifleHitBuf = [];
     const cutSeamOrigin = new THREE.Vector3();
 
     function applyCutGlowColor(block, targetColor) {
@@ -6045,27 +7055,6 @@
       // Encode cutHeat in g (> 1.0) and top/bottom face side in b (> 1.0 vs < 1.0)
       const bVal = block.cutFace > 0 ? (1.02 + h * 0.55) : (0.98 - h * 0.15);
       targetColor.setRGB(1.0 + h * 1.5, 1.0 + h * 0.9, bVal);
-    }
-
-    function spawnIgnitionSparks(origin, dir) {
-      for (let i = 0; i < 4; i++) {
-        const p = sparkPool[sparkCursor];
-        sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
-        p.active = true;
-        p.pos.set(
-          origin.x + (Math.random() - 0.5) * 0.04,
-          origin.y + (Math.random() - 0.5) * 0.04,
-          origin.z + (Math.random() - 0.5) * 0.04
-        );
-        p.vel.set(
-          dir.x * 0.7 + (Math.random() - 0.5) * 1.1,
-          0.35 + Math.random() * 0.9,
-          dir.z * 0.7 + (Math.random() - 0.5) * 1.1
-        );
-        p.size = 0.008 + Math.random() * 0.008;
-        p.maxLife = 0.16 + Math.random() * 0.16;
-        p.life = p.maxLife;
-      }
     }
 
     function spawnCutSparks(origin, sx, sz) {
@@ -6090,392 +7079,355 @@
       }
     }
 
-    function updateBeam(dt, nowSec) {
-      // Diegetic cue on kaiju fists: cyan-white for 100% Charge Shot, magenta for Normal Beam
+    function computeRifleOriginAndDir(sourceType, handRef, outOrigin, outDir) {
+      if (sourceType === 'vr' && handRef) {
+        handRef.controller.getWorldPosition(outOrigin);
+        handRef.controller.getWorldQuaternion(beamTmpQuat);
+        outDir.copy(NEG_Z).applyQuaternion(beamTmpQuat).normalize();
+        outOrigin.addScaledVector(outDir, 0.065);
+      } else {
+        camera.getWorldPosition(beamTmpPos);
+        camera.getWorldDirection(outDir);
+        beamTmpUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+        outOrigin.copy(beamTmpPos).addScaledVector(beamTmpUp, -0.12).addScaledVector(outDir, 0.18);
+        beamTmpTarget.copy(beamTmpPos).addScaledVector(outDir, 1.4);
+        outDir.subVectors(beamTmpTarget, outOrigin).normalize();
+      }
+    }
+
+    function fireBeamRifle(sourceType, handRef, customOrigin = null, customDir = null) {
+      if (
+        gameState !== 'PLAYING' ||
+        isEnergyAttackBusy() ||
+        beamRifle.cooldown > 0 ||
+        beamGauge < RIFLE_GAUGE_COST ||
+        beamGauge >= 100
+      ) {
+        return false;
+      }
+
+      // Consume 8% gauge and start 0.35s cooldown
+      beamGauge = Math.max(0, beamGauge - RIFLE_GAUGE_COST);
+      beamReadyPlayed = false;
+      beamRifle.cooldown = RIFLE_COOLDOWN;
+      beamRifle.flashTimer = 0.14;
+      hudNeedsRedraw = true;
+
+      // Cancel desktop virtual fist if active
+      desktopFist.active = false;
+      desktopFist.mesh.visible = false;
+
+      if (customOrigin && customDir) {
+        rifleOriginTmp.copy(customOrigin);
+        rifleDirTmp.copy(customDir).normalize();
+      } else {
+        computeRifleOriginAndDir(sourceType, handRef, rifleOriginTmp, rifleDirTmp);
+      }
+      rifleEndTmp.copy(rifleOriginTmp).addScaledVector(rifleDirTmp, RIFLE_RANGE);
+
+      // Spawn pooled piercing bolt tracer
+      const bolt = rifleBoltPool[rifleBoltCursor];
+      rifleBoltCursor = (rifleBoltCursor + 1) % MAX_RIFLE_BOLTS;
+      bolt.active = true;
+      bolt.life = RIFLE_BOLT_DURATION;
+      bolt.maxLife = RIFLE_BOLT_DURATION;
+      bolt.group.position.copy(rifleOriginTmp);
+      bolt.group.quaternion.setFromUnitVectors(NEG_Z, rifleDirTmp);
+      bolt.group.visible = true;
+      bolt.coreMesh.scale.set(1.25, 1.25, 1);
+      bolt.outerMesh.scale.set(1.35, 1.35, 1);
+      bolt.slugMesh.position.set(0, 0, -0.15);
+      bolt.muzzleMesh.scale.setScalar(1.3);
+      bolt.coreMat.opacity = 1.0;
+      bolt.outerMat.opacity = 0.82;
+      bolt.slugMat.opacity = 0.98;
+      bolt.muzzleMat.opacity = 0.95;
+
+      beamLight.position.copy(rifleOriginTmp).addScaledVector(rifleDirTmp, 0.85);
+      beamLight.intensity = 3.2;
+      beamLight.visible = true;
+
+      sound.playRifleShot();
+      if (sourceType === 'vr' && handRef) {
+        pulseHandHaptics(handRef, 0.78, 55, 0);
+      }
+
+      // 1. News Helicopter: Rifle has NO effect (sparks only)
+      if (heli.state === 'FLYING') {
+        closestPointOnSegment(rifleOriginTmp, rifleEndTmp, heli.pos, rifleClosestTmp);
+        const hHitR = RIFLE_HIT_RADIUS + HELI_HIT_RADIUS;
+        if (heli.pos.distanceToSquared(rifleClosestTmp) <= hHitR * hHitR) {
+          spawnSparksOnly(heli.pos, 16, 1.05);
+          sound.playMetalDeflect();
+        }
+      }
+
+      // 2. Attack Helicopter: 4 rifle hits to shoot down
+      if (attackHeli.state === 'FLYING') {
+        closestPointOnSegment(rifleOriginTmp, rifleEndTmp, attackHeli.pos, rifleClosestTmp);
+        const aHitR = RIFLE_HIT_RADIUS + ATTACK_HELI_HIT_RADIUS;
+        if (attackHeli.pos.distanceToSquared(rifleClosestTmp) <= aHitR * aHitR) {
+          hitAttackHeliByRifle(rifleDirTmp);
+        }
+      }
+
+      // 3. Bonus UFO: 2 rifle hits to shoot down (+3,000億円)
+      checkUfoRifleHit(rifleOriginTmp, rifleEndTmp, rifleDirTmp);
+
+      // 4. Patrolling Ground Tanks: 1 hit per shot (2 hits to destroy)
+      checkTanksRifleHit(rifleOriginTmp, rifleEndTmp, rifleDirTmp);
+
+      // 5. Fuel Tanks along the 4m line
+      for (let ti = 0; ti < fuelTanks.length; ti++) {
+        const tank = fuelTanks[ti];
+        if (!tank.intact) continue;
+        closestPointOnSegment(rifleOriginTmp, rifleEndTmp, tank.pos, rifleClosestTmp);
+        const tHitR = RIFLE_HIT_RADIUS + tank.radius + 0.012;
+        if (tank.pos.distanceToSquared(rifleClosestTmp) <= tHitR * tHitR) {
+          detonateFuelTank(tank, true);
+        }
+      }
+
+      // 6. Building & Tower blocks along the narrow ~0.05m straight line (preserve molten cut seam)
+      for (let m = 0; m < blockMeshes.length; m++) {
+        blockColDirty[m] = false;
+        blockMatDirty[m] = false;
+      }
+
+      const dxDir = rifleDirTmp.x;
+      const dzDir = rifleDirTmp.z;
+      let horizX = dxDir;
+      let horizZ = dzDir;
+      const horizLen = Math.hypot(horizX, horizZ);
+      if (horizLen > 0.01) {
+        horizX /= horizLen;
+        horizZ /= horizLen;
+      } else {
+        horizX = 0;
+        horizZ = -1;
+      }
+
+      let cutAnyBuilding = false;
+
+      for (let bi = 0; bi < buildings.length; bi++) {
+        const bldg = buildings[bi];
+        rifleHitBuf.length = 0;
+
+        for (let k = 0; k < bldg.blocks.length; k++) {
+          const b = bldg.blocks[k];
+          if (b.outOfBounds || b.beamExploded) continue;
+          closestPointOnSegment(rifleOriginTmp, rifleEndTmp, b.pos, rifleClosestTmp);
+          const hitR = b.isTower ? Math.max(RIFLE_HIT_RADIUS, b.hx * 0.92) : RIFLE_HIT_RADIUS;
+          if (b.pos.distanceToSquared(rifleClosestTmp) <= hitR * hitR) {
+            rifleHitBuf.push(b);
+          }
+        }
+        if (rifleHitBuf.length === 0) continue;
+
+        if (bldg.isTower) {
+          // Tower blocks: 1 rifle shot = 1 hit (1st hit cracks, 2nd hit destroys)
+          for (let h = 0; h < rifleHitBuf.length; h++) {
+            const b = rifleHitBuf[h];
+            if (b.sleeping) {
+              const res = tryDamageTowerBlock(b, handRef, true);
+              if (res !== 'destroy') {
+                spawnCutSparks(b.pos, horizX, horizZ);
+                continue;
+              }
+            }
+
+            b.cutGlow = 1.0;
+            b.cutFace = -1;
+            applyCutGlowColor(b, redHotColor);
+            blockMeshes[b.variant].setColorAt(b.instId, redHotColor);
+            blockColDirty[b.variant] = true;
+
+            const impX = horizX * 0.58 + (Math.random() - 0.5) * 0.16;
+            const impY = 0.12 + Math.random() * 0.10;
+            const impZ = horizZ * 0.58 + (Math.random() - 0.5) * 0.16;
+            wakeBlock(
+              b,
+              impX, impY, impZ,
+              horizZ * 2.4 + (Math.random() - 0.5) * 1.1,
+              (Math.random() - 0.5) * 1.0,
+              -horizX * 2.4 + (Math.random() - 0.5) * 1.1,
+              DOMINO_MAX_DEPTH,
+              true,
+              true,
+              BLOCK_MAX_SPEED,
+              BLOCK_MAX_UP_VEL
+            );
+            registerBlockBroken(b, true);
+            spawnCutSparks(b.pos, horizX, horizZ);
+            spawnBurst(b.pos, b.vel, 0.75);
+            cutAnyBuilding = true;
+
+            // Leave molten cut glow on intact tower floor directly beneath
+            if (b.floorIndex > 0) {
+              const lower = bldg.blocks[b.floorIndex - 1];
+              if (lower && lower.sleeping && !lower.outOfBounds) {
+                lower.cutGlow = 1.0;
+                lower.cutFace = 1;
+                applyCutGlowColor(lower, redHotColor);
+                blockMeshes[lower.variant].setColorAt(lower.instId, redHotColor);
+                blockColDirty[lower.variant] = true;
+              }
+            }
+          }
+          continue;
+        }
+
+        // Normal building: destroy pierced block(s) on the 0.05m line & leave molten cut seam
+        let lowestFloor = 999;
+        let highestFloor = -1;
+        for (let h = 0; h < rifleHitBuf.length; h++) {
+          const b = rifleHitBuf[h];
+          const wasStanding = b.sleeping && !b.broken;
+          if (wasStanding) {
+            if (b.floorIndex < lowestFloor) lowestFloor = b.floorIndex;
+            if (b.floorIndex > highestFloor) highestFloor = b.floorIndex;
+          }
+
+          b.cutGlow = 1.0;
+          b.cutFace = -1;
+          applyCutGlowColor(b, redHotColor);
+          blockMeshes[b.variant].setColorAt(b.instId, redHotColor);
+          blockColDirty[b.variant] = true;
+
+          const impX = horizX * 0.62 + (Math.random() - 0.5) * 0.18;
+          const impY = 0.09 + Math.random() * 0.10;
+          const impZ = horizZ * 0.62 + (Math.random() - 0.5) * 0.18;
+          wakeBlock(
+            b,
+            impX, impY, impZ,
+            horizZ * 2.6 + (Math.random() - 0.5) * 1.2,
+            (Math.random() - 0.5) * 1.1,
+            -horizX * 2.6 + (Math.random() - 0.5) * 1.2,
+            DOMINO_MAX_DEPTH,
+            false,
+            true,
+            BLOCK_MAX_SPEED,
+            BLOCK_MAX_UP_VEL
+          );
+          registerBlockBroken(b, true);
+          spawnCutSparks(b.pos, horizX, horizZ);
+          spawnBurst(b.pos, b.vel, 0.72);
+          cutAnyBuilding = true;
+        }
+
+        // Molten top cut seam on intact lower stump directly below the pierced floor
+        if (lowestFloor > 0 && lowestFloor < bldg.blocks.length) {
+          const lowerTop = bldg.blocks[lowestFloor - 1];
+          if (lowerTop && lowerTop.sleeping && !lowerTop.broken && !lowerTop.outOfBounds) {
+            lowerTop.cutGlow = 1.0;
+            lowerTop.cutFace = 1;
+            applyCutGlowColor(lowerTop, redHotColor);
+            blockMeshes[lowerTop.variant].setColorAt(lowerTop.instId, redHotColor);
+            blockColDirty[lowerTop.variant] = true;
+          }
+        }
+
+        // Cohesive heavy slide-off & molten bottom cut seam for unsupported upper floors above the cut
+        if (highestFloor >= 0 && highestFloor + 1 < bldg.blocks.length) {
+          const upperBottom = bldg.blocks[highestFloor + 1];
+          if (upperBottom && upperBottom.sleeping && !upperBottom.broken && !upperBottom.outOfBounds) {
+            const seamY = upperBottom.pos.y - upperBottom.hy;
+            const slideSpeed = 0.34;
+            const tiltRate = 0.85;
+            for (let k = highestFloor + 1; k < bldg.blocks.length; k++) {
+              const u = bldg.blocks[k];
+              if (!u.sleeping || u.broken || u.outOfBounds) continue;
+              u.sleeping = false;
+              u.bounced = false;
+              u.dominoDepth = DOMINO_MAX_DEPTH;
+              u.beamAffected = true;
+              const dy = Math.max(0, u.pos.y - seamY);
+              const horizSpd = Math.min(BLOCK_MAX_SPEED * 0.7, slideSpeed + tiltRate * dy * 0.6);
+              u.vel.set(horizX * horizSpd, 0.02, horizZ * horizSpd);
+              u.angVel.set(horizZ * tiltRate, (Math.random() - 0.5) * 0.08, -horizX * tiltRate);
+            }
+            upperBottom.cutGlow = 1.0;
+            upperBottom.cutFace = -1;
+            applyCutGlowColor(upperBottom, redHotColor);
+            blockMeshes[upperBottom.variant].setColorAt(upperBottom.instId, redHotColor);
+            blockColDirty[upperBottom.variant] = true;
+
+            cutSeamOrigin.set(bldg.cx, seamY, bldg.cz);
+            spawnCutSparks(cutSeamOrigin, horizX, horizZ);
+          }
+        }
+      }
+
+      if (cutAnyBuilding) {
+        sound.playBeamCut();
+      }
+
+      for (let m = 0; m < blockMeshes.length; m++) {
+        if (blockColDirty[m] && blockMeshes[m].instanceColor) blockMeshes[m].instanceColor.needsUpdate = true;
+        if (blockMatDirty[m]) blockMeshes[m].instanceMatrix.needsUpdate = true;
+      }
+
+      return true;
+    }
+
+    function updateBeamRifle(dt, nowSec) {
+      if (beamRifle.cooldown > 0) {
+        beamRifle.cooldown = Math.max(0, beamRifle.cooldown - dt);
+        if (beamRifle.cooldown === 0) hudNeedsRedraw = true;
+      }
+      if (beamRifle.flashTimer > 0) {
+        beamRifle.flashTimer = Math.max(0, beamRifle.flashTimer - dt);
+      }
+
+      // Diegetic cue on kaiju fists: cyan-white for 100% Charge Shot, magenta for Rifle Ready (>= 8%)
       if (gameState === 'PLAYING' && (chargeShot.state !== 'IDLE' || beamGauge >= 100)) {
         const freq = chargeShot.state === 'CHARGING' ? 22 : (chargeShot.state === 'FLYING' ? 28 : 10);
         const pulse = 0.5 + 0.5 * Math.sin(nowSec * freq);
         fistTrimMat.color.setRGB(0.35 + pulse * 0.65, 0.85 + pulse * 0.15, 1.0);
-      } else if (gameState === 'PLAYING' && beam.active) {
-        const pulse = 0.5 + 0.5 * Math.sin(nowSec * 28);
-        fistTrimMat.color.setRGB(1.0, 0.25 + pulse * 0.65, 0.85 + pulse * 0.15);
-      } else if (gameState === 'PLAYING' && beamGauge >= BEAM_MIN_GAUGE) {
+      } else if (gameState === 'PLAYING' && beamRifle.flashTimer > 0) {
+        fistTrimMat.color.setRGB(1.0, 0.72, 1.0);
+      } else if (gameState === 'PLAYING' && beamGauge >= RIFLE_GAUGE_COST) {
         const pulse = 0.5 + 0.5 * Math.sin(nowSec * 7);
         fistTrimMat.color.setRGB(0.85 + pulse * 0.15, 0.30 + pulse * 0.25, 0.90 + pulse * 0.10);
       } else {
         fistTrimMat.color.setHex(0xff9933);
       }
 
-      if (!beam.active) return;
-
-      if (gameState !== 'PLAYING') {
-        stopBeam();
-        return;
-      }
-      if (beam.sourceType === 'vr' && (!beam.hand || !beam.hand.connected || !beam.hand.triggerHeld)) {
-        stopBeam();
-        return;
-      }
-
-      // Drain gauge (~20%/s; ~5.0s for 100 -> 0%)
-      beamGauge = Math.max(0, beamGauge - BEAM_DRAIN_RATE * dt);
-      if (beamGauge <= 0) {
-        beamGauge = 0;
-        stopBeam();
-        return;
-      }
-
-      beam.elapsed += dt;
-
-      // Compute beam origin & forward direction
-      if (beam.sourceType === 'vr') {
-        beam.hand.controller.getWorldPosition(beam.origin);
-        beam.hand.controller.getWorldQuaternion(beamTmpQuat);
-        beam.dir.copy(NEG_Z).applyQuaternion(beamTmpQuat).normalize();
-        // Start slightly at front of fist knuckles
-        beam.origin.addScaledVector(beam.dir, 0.055);
-      } else {
-        // Desktop preview: shoot from slightly below camera center through screen center
-        camera.getWorldPosition(beamTmpPos);
-        camera.getWorldDirection(beam.dir);
-        beamTmpUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
-        beam.origin.copy(beamTmpPos).addScaledVector(beamTmpUp, -0.15).addScaledVector(beam.dir, 0.14);
-        beamTmpTarget.copy(beamTmpPos).addScaledVector(beam.dir, 1.05);
-        beam.dir.subVectors(beamTmpTarget, beam.origin).normalize();
-      }
-
-      // Track angular sweep velocity for directional lateral slip during beam slicing
-      if (beam.hasPrevDir) {
-        beam.sweepVel.subVectors(beam.dir, beam.prevDir).multiplyScalar(1 / dt);
-      } else {
-        beam.sweepVel.set(0, 0, 0);
-        beam.hasPrevDir = true;
-      }
-      beam.prevDir.copy(beam.dir);
-
-      // 0.3s narrow convergence laser -> rapid 5x expansion into giant beam
-      let expandFactor = 1.0;
-      if (beam.elapsed < BEAM_CHARGE_TIME) {
-        const p = beam.elapsed / BEAM_CHARGE_TIME;
-        expandFactor = 0.88 + 0.18 * Math.sin(p * Math.PI) + 0.12 * p;
-        beam.currentRadius = BEAM_OUTER_NARROW_R;
-      } else {
-        const post = beam.elapsed - BEAM_CHARGE_TIME;
-        const k = Math.min(1, post / 0.065);
-        const ease = 1 - Math.pow(1 - k, 3);
-        const overshoot = Math.sin(k * Math.PI) * 0.45;
-        expandFactor = 1.0 + (BEAM_EXPAND_MULT - 1.0) * ease + overshoot;
-        beam.currentRadius = BEAM_OUTER_NARROW_R * Math.min(BEAM_EXPAND_MULT, expandFactor);
-      }
-
-      // Position & orient beam meshes
-      beamGroup.position.copy(beam.origin);
-      beamGroup.quaternion.setFromUnitVectors(NEG_Z, beam.dir);
-
-      const coreR = BEAM_CORE_NARROW_R * expandFactor * (0.96 + 0.08 * Math.sin(nowSec * 92));
-      beamCoreMesh.scale.set(coreR, coreR, 1);
-
-      // Outer magenta-purple cylinder micro-vibrates every frame
-      const outerR = BEAM_OUTER_NARROW_R * expandFactor;
-      const vibX = 1.0 + (Math.random() - 0.5) * 0.18 + Math.sin(nowSec * 72) * 0.06;
-      const vibY = 1.0 + (Math.random() - 0.5) * 0.18 + Math.cos(nowSec * 83) * 0.06;
-      beamOuterMesh.scale.set(outerR * vibX, outerR * vibY, 1);
-      beamOuterMesh.rotation.z = nowSec * 9.5;
-      beamEnergyTex.offset.y = (beamEnergyTex.offset.y + dt * 4.8) % 1;
-      beamOuterMat.color.setHSL(0.81 + Math.sin(nowSec * 36) * 0.04, 1.0, 0.62);
-
-      // Muzzle flare scaled to thinner beam radius
-      const muzzleR = outerR * (1.22 + (Math.random() - 0.5) * 0.28);
-      beamMuzzleMesh.scale.set(muzzleR, muzzleR, muzzleR);
-      beamMuzzleMesh.rotation.set(nowSec * 11, nowSec * 14, 0);
-
-      // High-speed looping energy rings from hand to tip (scaled to thinner beam)
-      const ringSpeed = beam.elapsed < BEAM_CHARGE_TIME ? 0.95 : 2.15;
-      for (let i = 0; i < BEAM_RING_COUNT; i++) {
-        beam.ringPhases[i] = (beam.ringPhases[i] + dt * ringSpeed) % 1;
-        const phase = beam.ringPhases[i];
-        const z = -0.05 - phase * (BEAM_LENGTH - 0.12);
-        const r = outerR * (1.12 + phase * 0.45) * (0.92 + 0.16 * Math.sin(nowSec * 52 + i));
-        beamRingPos.set(0, 0, z);
-        beamRingQuat.setFromAxisAngle(NEG_Z, nowSec * 6.5 + i);
-        beamRingScale.set(r, r, r * 0.85);
-        beamRingMat4.compose(beamRingPos, beamRingQuat, beamRingScale);
-        beamRingsMesh.setMatrixAt(i, beamRingMat4);
-      }
-      beamRingsMesh.instanceMatrix.needsUpdate = true;
-
-      // Dynamic purple-magenta light illuminating surrounding diorama buildings
-      beamLight.position.copy(beam.origin).addScaledVector(beam.dir, 0.92);
-      beamLight.intensity = (beam.elapsed < BEAM_CHARGE_TIME ? 0.95 : 2.65) + (Math.random() - 0.5) * 0.5;
-
-      // Continuous strong haptics on firing VR hand
-      if (beam.sourceType === 'vr' && beam.hand) {
-        const hStr = beam.elapsed < BEAM_CHARGE_TIME
-          ? 0.45 + 0.42 * (beam.elapsed / BEAM_CHARGE_TIME)
-          : 0.86 + Math.random() * 0.14;
-        pulseHandHaptics(beam.hand, hStr, 65, 45);
-      }
-
-      for (let m = 0; m < blockMeshes.length; m++) {
-        blockColDirty[m] = false;
-        blockMatDirty[m] = false;
-      }
-
-      const ox = beam.origin.x, oy = beam.origin.y, oz = beam.origin.z;
-      const dxDir = beam.dir.x, dyDir = beam.dir.y, dzDir = beam.dir.z;
-      const horizDirSq = dxDir * dxDir + dzDir * dzDir;
-
-      // Phase 4: Check Normal Beam cumulative damage on Attack Helicopter (0.8s -> shoot down)
-      checkAttackHeliBeamHit(dt);
-
-      // Phase 4: Check Normal Beam igniting intact fuel tanks
-      for (let ti = 0; ti < fuelTanks.length; ti++) {
-        const tank = fuelTanks[ti];
-        if (!tank.intact) continue;
-        const rx = tank.pos.x - ox;
-        const ry = tank.pos.y - oy;
-        const rz = tank.pos.z - oz;
-        const proj = rx * dxDir + ry * dyDir + rz * dzDir;
-        if (proj < -tank.radius || proj > BEAM_LENGTH + tank.radius) continue;
-        const clamped = proj < 0 ? 0 : (proj > BEAM_LENGTH ? BEAM_LENGTH : proj);
-        const cx = ox + dxDir * clamped;
-        const cy = oy + dyDir * clamped;
-        const cz = oz + dzDir * clamped;
-        const hitR = beam.currentRadius + tank.radius + 0.016;
-        const dx = tank.pos.x - cx;
-        const dy = tank.pos.y - cy;
-        const dz = tank.pos.z - cz;
-        if (dx * dx + dy * dy + dz * dz <= hitR * hitR) {
-          detonateFuelTank(tank, true);
+      // Update decaying magenta flash light
+      if (beamLight.visible) {
+        beamLight.intensity = Math.max(0, beamLight.intensity - dt * 22.0);
+        if (beamLight.intensity <= 0.02) {
+          beamLight.intensity = 0;
+          beamLight.visible = false;
         }
       }
 
-      // Pass 1: Prioritize clean beam-slicing on intact standing buildings (off cooldown)
-      for (let bi = 0; bi < buildings.length; bi++) {
-        const bldg = buildings[bi];
-        if (bldg.cutCooldown > 0) continue;
-
-        standingBuf.length = 0;
-        for (let k = 0; k < bldg.blocks.length; k++) {
-          const blk = bldg.blocks[k];
-          if (blk.sleeping && !blk.outOfBounds && !blk.redHot && !blk.beamExploded) {
-            standingBuf.push(blk);
-          }
+      // Update active piercing bolt tracers
+      beamEnergyTex.offset.y = (beamEnergyTex.offset.y + dt * 5.2) % 1;
+      for (let i = 0; i < MAX_RIFLE_BOLTS; i++) {
+        const bolt = rifleBoltPool[i];
+        if (!bolt.active) continue;
+        bolt.life -= dt;
+        if (bolt.life <= 0) {
+          bolt.active = false;
+          bolt.group.visible = false;
+          continue;
         }
-        if (standingBuf.length < 2) continue;
+        const ratio = bolt.life / bolt.maxLife;
+        const progress = 1 - ratio;
+        const widthScale = 0.25 + ratio * 0.95;
+        bolt.coreMesh.scale.set(widthScale, widthScale, 1);
+        bolt.outerMesh.scale.set(widthScale * 1.25, widthScale * 1.25, 1);
+        bolt.outerMesh.rotation.z = nowSec * 12 + i;
+        bolt.slugMesh.position.set(0, 0, -0.12 - progress * (RIFLE_RANGE - 0.24));
+        const slugScale = 0.5 + ratio * 0.8;
+        bolt.slugMesh.scale.set(slugScale, slugScale, 1.0 + progress * 0.6);
+        bolt.muzzleMesh.scale.setScalar(Math.max(0.01, ratio * 1.35));
 
-        let hitAny = false;
-        let bestDistSq = Infinity;
-        let bestCy = 0;
-        let bestCrossY = 0;
-
-        for (let k = 0; k < standingBuf.length; k++) {
-          const b = standingBuf[k];
-          const rx = b.pos.x - ox;
-          const ry = b.pos.y - oy;
-          const rz = b.pos.z - oz;
-          const proj = rx * dxDir + ry * dyDir + rz * dzDir;
-          if (proj < -b.radius || proj > BEAM_LENGTH + b.radius) continue;
-
-          const clamped = proj < 0 ? 0 : (proj > BEAM_LENGTH ? BEAM_LENGTH : proj);
-          const cx = ox + dxDir * clamped;
-          const cy = oy + dyDir * clamped;
-          const cz = oz + dzDir * clamped;
-          const dx = b.pos.x - cx;
-          const dy = b.pos.y - cy;
-          const dz = b.pos.z - cz;
-          const hitR = beam.currentRadius + b.radius * 0.72;
-          const distSq = dx * dx + dy * dy + dz * dz;
-
-          if (distSq <= hitR * hitR && distSq < bestDistSq) {
-            hitAny = true;
-            bestDistSq = distSq;
-            bestCy = cy;
-            // Side of building centerline relative to beam forward direction
-            bestCrossY = dxDir * dz - dzDir * dx;
-          }
-        }
-
-        if (!hitAny) continue;
-
-        // Determine exact height where beam centerline pierces this building
-        let cutY = bestCy;
-        if (horizDirSq > 1e-4) {
-          let tH = ((bldg.cx - ox) * dxDir + (bldg.cz - oz) * dzDir) / horizDirSq;
-          tH = Math.max(0, Math.min(BEAM_LENGTH, tH));
-          cutY = oy + dyDir * tH;
-        }
-
-        // Split standing stack into lower remaining stump and upper detached chunk
-        let splitIdx = standingBuf.length - 1;
-        for (let k = 0; k < standingBuf.length; k++) {
-          if (standingBuf[k].pos.y >= cutY) {
-            splitIdx = k;
-            break;
-          }
-        }
-        const splitPos = Math.max(1, Math.min(standingBuf.length - 1, splitIdx));
-        const lowerTop = standingBuf[splitPos - 1];
-        const upperBottom = standingBuf[splitPos];
-
-        // Phase 4: Landmark Tower 2-hit system for beam cutting
-        if (bldg.isTower) {
-          if (upperBottom.hp > 1) {
-            // Hit #1: crack tower blocks at the beam cut seam instead of slicing immediately
-            tryDamageTowerBlock(upperBottom, beam.hand, false);
-            if (lowerTop.hp > 1) {
-              tryDamageTowerBlock(lowerTop, beam.hand, false);
-            }
-            bldg.cutCooldown = 0.45;
-            continue;
-          }
-          if (upperBottom.hitCooldown > 0) continue;
-        }
-
-        const seamY = (lowerTop.pos.y + lowerTop.hy + upperBottom.pos.y - upperBottom.hy) * 0.5;
-
-        // Cohesive slide direction: horizontal beam direction + slight lateral slip
-        let fx = dxDir;
-        let fz = dzDir;
-        let fLen = Math.hypot(fx, fz);
-        if (fLen < 0.01) {
-          fx = bldg.cx - ox;
-          fz = bldg.cz - oz;
-          fLen = Math.hypot(fx, fz);
-        }
-        if (fLen < 0.01) {
-          fx = 0;
-          fz = -1;
-          fLen = 1;
-        }
-        fx /= fLen;
-        fz /= fLen;
-
-        const px = -fz;
-        const pz = fx;
-        const sweepLat = beam.sweepVel.x * px + beam.sweepVel.z * pz;
-        const latFactor = Math.abs(sweepLat) > 0.12
-          ? Math.max(-0.55, Math.min(0.55, sweepLat * 0.25))
-          : (bestCrossY >= 0 ? 0.24 : -0.24);
-
-        let sx = fx + px * latFactor;
-        let sz = fz + pz * latFactor;
-        const sLen = Math.hypot(sx, sz) || 1;
-        sx /= sLen;
-        sz /= sLen;
-
-        const slideSpeed = 0.46 + Math.min(0.22, Math.abs(sweepLat) * 0.08);
-        const tiltRate = 0.68;
-
-        // Wake upper chunk as a unified sliding mass (rigid-body velocity about cut seam)
-        for (let k = splitPos; k < standingBuf.length; k++) {
-          const u = standingBuf[k];
-          u.sleeping = false;
-          u.bounced = false;
-          u.dominoDepth = DOMINO_MAX_DEPTH;
-          u.beamAffected = true;
-          u.cutImmuneTimer = BEAM_CUT_IMMUNE_TIME;
-          const dy = Math.max(0, u.pos.y - seamY);
-          const horizSpd = slideSpeed + tiltRate * dy;
-          u.vel.set(sx * horizSpd, 0.035, sz * horizSpd);
-          u.angVel.set(sz * tiltRate, (Math.random() - 0.5) * 0.06, -sx * tiltRate);
-        }
-
-        // Reset dwell timers on remaining lower stump blocks & apply cooldown
-        for (let k = 0; k < splitPos; k++) {
-          standingBuf[k].beamStayTime = 0;
-        }
-        bldg.cutCooldown = BEAM_CUT_COOLDOWN;
-
-        // Molten orange-to-white cut seam glow on both sides of the slice (cools in 1.5s)
-        lowerTop.cutGlow = 1.0;
-        lowerTop.cutFace = 1;
-        applyCutGlowColor(lowerTop, redHotColor);
-        blockMeshes[lowerTop.variant].setColorAt(lowerTop.instId, redHotColor);
-        blockColDirty[lowerTop.variant] = true;
-
-        upperBottom.cutGlow = 1.0;
-        upperBottom.cutFace = -1;
-        applyCutGlowColor(upperBottom, redHotColor);
-        blockMeshes[upperBottom.variant].setColorAt(upperBottom.instId, redHotColor);
-        blockColDirty[upperBottom.variant] = true;
-
-        cutSeamOrigin.set(bldg.cx, seamY, bldg.cz);
-        spawnCutSparks(cutSeamOrigin, sx, sz);
-        sound.playBeamCut();
-      }
-
-      // Pass 2: Sustained beam exposure (0.45s) -> red-hot -> 0.15s detonation for remaining stumps & blocks
-      for (let i = 0; i < blocks.length; i++) {
-        const b = blocks[i];
-        if (b.outOfBounds || b.redHot || b.beamExploded || b.cutImmuneTimer > 0) continue;
-
-        const rx = b.pos.x - ox;
-        const ry = b.pos.y - oy;
-        const rz = b.pos.z - oz;
-        const proj = rx * dxDir + ry * dyDir + rz * dzDir;
-        if (proj < -b.radius || proj > BEAM_LENGTH + b.radius) continue;
-
-        const clamped = proj < 0 ? 0 : (proj > BEAM_LENGTH ? BEAM_LENGTH : proj);
-        const cx = ox + dxDir * clamped;
-        const cy = oy + dyDir * clamped;
-        const cz = oz + dzDir * clamped;
-        const dx = b.pos.x - cx;
-        const dy = b.pos.y - cy;
-        const dz = b.pos.z - cz;
-        const hitR = beam.currentRadius + b.radius * 0.72;
-
-        if (dx * dx + dy * dy + dz * dz <= hitR * hitR) {
-          b.beamTouchedThisFrame = true;
-          if (b.sleeping) {
-            // Phase 4: Require sustained beam hit (0.45s) before red-hot detonation
-            b.beamStayTime += dt;
-            const reqDwell = b.isTower ? TOWER_BEAM_STUMP_DWELL_TIME : BEAM_STUMP_DWELL_TIME;
-            if (b.beamStayTime < reqDwell) continue;
-
-            if (b.isTower) {
-              const towerRes = tryDamageTowerBlock(b, beam.hand, false);
-              if (towerRes !== 'destroy') {
-                b.beamStayTime = 0;
-                continue;
-              }
-            }
-          }
-
-          b.redHot = true;
-          b.redHotTimer = 0;
-          b.cutGlow = 0;
-          b.cutFace = 0;
-          b.beamAffected = true;
-
-          const radialLen = Math.hypot(dx, dy, dz);
-          if (radialLen > 0.001) {
-            b.redHotDir.set(
-              (dx / radialLen) * 0.75 + dxDir * 0.45,
-              Math.max(0.28, (dy / radialLen) * 0.45 + 0.45),
-              (dz / radialLen) * 0.75 + dzDir * 0.45
-            ).normalize();
-          } else {
-            b.redHotDir.set(
-              dxDir + (Math.random() - 0.5) * 0.8,
-              0.68,
-              dzDir + (Math.random() - 0.5) * 0.8
-            ).normalize();
-          }
-
-          redHotColor.setRGB(2.2, 0.14, 0.04);
-          blockMeshes[b.variant].setColorAt(b.instId, redHotColor);
-          syncBlockMatrix(b);
-          spawnIgnitionSparks(b.pos, b.redHotDir);
-
-          blockColDirty[b.variant] = true;
-          blockMatDirty[b.variant] = true;
-        }
-      }
-
-      for (let m = 0; m < blockMeshes.length; m++) {
-        if (blockColDirty[m] && blockMeshes[m].instanceColor) blockMeshes[m].instanceColor.needsUpdate = true;
-        if (blockMatDirty[m]) blockMeshes[m].instanceMatrix.needsUpdate = true;
+        bolt.coreMat.opacity = Math.min(1, ratio * 1.35);
+        bolt.outerMat.opacity = ratio * 0.72;
+        bolt.slugMat.opacity = Math.min(1, ratio * 1.5);
+        bolt.muzzleMat.opacity = ratio * 0.95;
       }
     }
 
@@ -6485,26 +7437,12 @@
         blockMatDirty[m] = false;
       }
 
-      // Decay per-building slice cooldowns
-      for (let bi = 0; bi < buildings.length; bi++) {
-        if (buildings[bi].cutCooldown > 0) {
-          buildings[bi].cutCooldown = Math.max(0, buildings[bi].cutCooldown - dt);
-        }
-      }
-
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i];
 
         if (b.hitCooldown > 0) {
           b.hitCooldown = Math.max(0, b.hitCooldown - dt);
         }
-        if (b.cutImmuneTimer > 0) {
-          b.cutImmuneTimer = Math.max(0, b.cutImmuneTimer - dt);
-        }
-        if (!b.beamTouchedThisFrame && b.beamStayTime > 0) {
-          b.beamStayTime = Math.max(0, b.beamStayTime - dt * 3.0);
-        }
-        b.beamTouchedThisFrame = false;
 
         if (b.redHot) {
           if (b.outOfBounds) {
@@ -6514,22 +7452,20 @@
 
           b.redHotTimer += dt;
           if (b.redHotTimer >= BEAM_REDHOT_DELAY) {
-            // 0.15s elapsed: MASSIVE DETONATION!
             b.redHot = false;
             b.beamExploded = true;
             b.charCool = 1.0;
 
-            const blastPower = 2.0 + Math.random() * 1.1;
-            const impX = b.redHotDir.x * blastPower + (Math.random() - 0.5) * 1.1;
-            const impY = Math.max(0.95, b.redHotDir.y * blastPower + 0.65 + Math.random() * 0.65);
-            const impZ = b.redHotDir.z * blastPower + (Math.random() - 0.5) * 1.1;
-            const angX = (Math.random() - 0.5) * 16;
-            const angY = (Math.random() - 0.5) * 16;
-            const angZ = (Math.random() - 0.5) * 16;
+            const blastPower = 0.95 + Math.random() * 0.45;
+            const impX = b.redHotDir.x * blastPower + (Math.random() - 0.5) * 0.35;
+            const impY = Math.max(0.35, b.redHotDir.y * blastPower * 0.6 + 0.35);
+            const impZ = b.redHotDir.z * blastPower + (Math.random() - 0.5) * 0.35;
+            const angX = (Math.random() - 0.5) * 5.5;
+            const angY = (Math.random() - 0.5) * 5.5;
+            const angZ = (Math.random() - 0.5) * 5.5;
 
-            // Wake with dominoDepth=0, cascadeUp=true, fromBeam=true (no beam gauge refill)
-            wakeBlock(b, impX, impY, impZ, angX, angY, angZ, 0, true, true);
-            spawnBurst(b.pos, b.vel, 2.2);
+            wakeBlock(b, impX, impY, impZ, angX, angY, angZ, 0, true, true, BLOCK_BLAST_MAX_SPEED, BLOCK_BLAST_MAX_UP_VEL);
+            spawnBurst(b.pos, b.vel, 1.5);
             registerBlockBroken(b, true);
             sound.playBeamExplosion();
 
@@ -6537,7 +7473,6 @@
             blockMeshes[b.variant].setColorAt(b.instId, redHotColor);
             syncBlockMatrix(b);
           } else {
-            // Escalate incandescent red-hot glow & tremor toward detonation
             const ratio = b.redHotTimer / BEAM_REDHOT_DELAY;
             redHotColor.setRGB(2.2 + ratio * 1.1, 0.12 + ratio * 0.28, 0.04 + ratio * 0.08);
             blockMeshes[b.variant].setColorAt(b.instId, redHotColor);
@@ -6598,7 +7533,9 @@
 
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i];
-        if (b.outOfBounds || b.chargeBlasted) continue;
+        if (b.outOfBounds) continue;
+        // Phase 5: Final detonation must still catch sleeping blocks (especially cracked Tower blocks) even if corridor grazed them
+        if (b.chargeBlasted && !(isFinal && b.sleeping)) continue;
 
         closestPointOnSegment(segA, segB, b.pos, chargeBlastCenter);
         const dx = b.pos.x - chargeBlastCenter.x;
@@ -6609,13 +7546,17 @@
 
         b.chargeBlasted = true;
 
-        // Phase 4: Charge Shot counts as 1 hit on intact Tower blocks (cracks on hit 1, destroys on hit 2)
+        // Phase 5: In final detonation, Tower blocks skip cracks and are destroyed immediately!
         if (b.isTower && b.sleeping) {
-          const towerRes = tryDamageTowerBlock(b, chargeShot.hand, true);
-          if (towerRes !== 'destroy') {
-            blastHitSum.add(b.pos);
-            hitCount++;
-            continue;
+          if (isFinal) {
+            b.hp = 0;
+          } else {
+            const towerRes = tryDamageTowerBlock(b, chargeShot.hand, true);
+            if (towerRes !== 'destroy') {
+              blastHitSum.add(b.pos);
+              hitCount++;
+              continue;
+            }
           }
         }
 
@@ -6626,7 +7567,7 @@
         b.charCool = 0;
         b.beamExploded = true;
 
-        // Strong radial direction away from blast center (never red-hot / molten)
+        // Weighty radial collapse away from blast center (never red-hot / molten)
         let rx, ry, rz;
         if (distSq > 1e-5) {
           const invD = 1 / Math.sqrt(distSq);
@@ -6636,22 +7577,22 @@
         } else {
           const angle = Math.random() * Math.PI * 2;
           rx = Math.cos(angle);
-          ry = 0.65;
+          ry = 0.55;
           rz = Math.sin(angle);
         }
 
-        const blastMag = (isFinal ? 3.5 : 2.9) + Math.random() * 1.15;
-        const impX = rx * blastMag + chargeShot.dir.x * 0.85 + (Math.random() - 0.5) * 0.9;
-        const impY = Math.max(1.15, ry * blastMag * 0.7 + 1.15 + Math.random() * 0.75);
-        const impZ = rz * blastMag + chargeShot.dir.z * 0.85 + (Math.random() - 0.5) * 0.9;
-        const angX = (Math.random() - 0.5) * 22;
-        const angY = (Math.random() - 0.5) * 22;
-        const angZ = (Math.random() - 0.5) * 22;
+        const blastMag = (isFinal ? 1.38 : 1.15) + Math.random() * 0.35;
+        const impX = rx * blastMag + chargeShot.dir.x * 0.35 + (Math.random() - 0.5) * 0.25;
+        const impY = Math.max(0.32, Math.min(0.88, ry * blastMag * 0.45 + 0.40 + Math.random() * 0.28));
+        const impZ = rz * blastMag + chargeShot.dir.z * 0.35 + (Math.random() - 0.5) * 0.25;
+        const angX = rz * 3.2 + (Math.random() - 0.5) * 4.2;
+        const angY = (Math.random() - 0.5) * 4.0;
+        const angZ = -rx * 3.2 + (Math.random() - 0.5) * 4.2;
 
         // dominoDepth = DOMINO_MAX_DEPTH keeps destruction strictly inside the blast corridor (+ upper floors of hit building)
-        wakeBlock(b, impX, impY, impZ, angX, angY, angZ, DOMINO_MAX_DEPTH, true, true, 4.6);
+        wakeBlock(b, impX, impY, impZ, angX, angY, angZ, DOMINO_MAX_DEPTH, true, true, BLOCK_BLAST_MAX_SPEED, BLOCK_BLAST_MAX_UP_VEL);
         registerBlockBroken(b, true);
-        spawnBlastBurst(b.pos, chargeBlastCenter, isFinal ? 1.45 : 1.0);
+        spawnBlastBurst(b.pos, chargeBlastCenter, isFinal ? 1.35 : 0.95);
 
         blockMeshes[b.variant].setColorAt(b.instId, blastSootColor);
         syncBlockMatrix(b);
@@ -6662,7 +7603,7 @@
         hitCount++;
       }
 
-      // Check Charge Shot detonating intact fuel tanks along its path
+      // Check Charge Shot detonating intact fuel tanks along its path / final blast
       for (let ti = 0; ti < fuelTanks.length; ti++) {
         const tank = fuelTanks[ti];
         if (!tank.intact) continue;
@@ -6674,6 +7615,9 @@
           hitCount++;
         }
       }
+
+      // Phase 5: Charge Shot instantly destroys ground tanks in corridor or final blast
+      hitCount += damageTanksInSegment(segA, segB, radius, 2, blastHitSum);
 
       for (let m = 0; m < blockMeshes.length; m++) {
         if (blockColDirty[m] && blockMeshes[m].instanceColor) blockMeshes[m].instanceColor.needsUpdate = true;
@@ -6809,10 +7753,11 @@
           );
         }
 
-        // Phase 4: Charge Shot direct hit instantly shoots down Attack Helicopter
-        checkAttackHeliChargeHit(chargeShot.prevPos, chargeShot.pos);
+        // Phase 4+5: Charge Shot direct hit instantly shoots down Attack Helicopter & UFO
+        checkAttackHeliChargeHit(chargeShot.prevPos, chargeShot.pos, CHARGE_BLAST_RADIUS);
+        checkUfoChargeHit(chargeShot.prevPos, chargeShot.pos, CHARGE_BLAST_RADIUS);
 
-        // Piercing path-only blast check along swept segment (radius ~0.10m)
+        // Piercing path-only blast check along swept segment (Phase 5: widened 0.14m radius)
         const hitCount = blastBlocksAlongSegment(chargeShot.prevPos, chargeShot.pos, CHARGE_BLAST_RADIUS, false);
         if (hitCount > 0) {
           blastFlashLight.position.copy(blastHitSum);
@@ -6822,8 +7767,8 @@
 
           if (chargeShot.lastShockwaveDist < 0 || chargeShot.traveled - chargeShot.lastShockwaveDist >= 0.085) {
             chargeShot.lastShockwaveDist = chargeShot.traveled;
-            spawnShockwave(blastHitSum, chargeShot.dir, 0.03, 0.24, 0.26, 0x99eeff);
-            spawnShockwave(blastHitSum, UP_AXIS, 0.03, 0.22, 0.28, 0xffe2a8);
+            spawnShockwave(blastHitSum, chargeShot.dir, 0.03, 0.28, 0.26, 0x99eeff);
+            spawnShockwave(blastHitSum, UP_AXIS, 0.03, 0.26, 0.28, 0xffe2a8);
           }
 
           sound.playChargeBlast(false);
@@ -6832,41 +7777,53 @@
           }
         }
 
-        // End of range (~3.5m): grand final detonation and vanish
-        if (chargeShot.traveled >= CHARGE_SHOT_RANGE - 1e-4) {
-          blastBlocksAlongSegment(chargeShot.pos, chargeShot.pos, CHARGE_BLAST_RADIUS * 1.35, true);
+        // Phase 5: Trigger grand ~2.2-building-width final detonation upon diorama table/floor impact OR end of range
+        const overTable =
+          Math.abs(chargeShot.pos.x) <= TABLE_HALF + 0.04 &&
+          Math.abs(chargeShot.pos.z - TABLE_CENTER_Z) <= TABLE_HALF + 0.04;
+        const hitTableOrFloor =
+          (overTable && chargeShot.pos.y <= TABLE_Y + 0.04) ||
+          chargeShot.pos.y <= 0.05;
 
-          // Intense final flash + layered expanding shockwave rings
+        if (hitTableOrFloor || chargeShot.traveled >= CHARGE_SHOT_RANGE - 1e-4) {
+          if (overTable && chargeShot.pos.y < TABLE_Y + 0.04) {
+            chargeShot.pos.y = TABLE_Y + 0.04;
+          }
+          checkAttackHeliChargeHit(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS);
+          checkUfoChargeHit(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS);
+          blastBlocksAlongSegment(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS, true);
+
+          // Intense final flash + wider layered expanding shockwave rings (~2.2 building widths)
           blastFlashLight.position.copy(chargeShot.pos);
           blastFlashLight.color.setHex(0xb8f2ff);
           blastFlashLight.visible = true;
-          blastFlashIntensity = 10.5;
+          blastFlashIntensity = 12.0;
 
-          spawnShockwave(chargeShot.pos, chargeShot.dir, 0.04, 0.58, 0.42, 0xffffff);
-          spawnShockwave(chargeShot.pos, UP_AXIS, 0.05, 0.64, 0.48, 0x62d8ff);
+          spawnShockwave(chargeShot.pos, chargeShot.dir, 0.05, 0.78, 0.46, 0xffffff);
+          spawnShockwave(chargeShot.pos, UP_AXIS, 0.06, 0.88, 0.52, 0x62d8ff);
           chargeTmpVec.set(-chargeShot.dir.z, 0.25, chargeShot.dir.x);
-          spawnShockwave(chargeShot.pos, chargeTmpVec, 0.04, 0.52, 0.40, 0xffd28a);
+          spawnShockwave(chargeShot.pos, chargeTmpVec, 0.05, 0.70, 0.44, 0xffd28a);
 
-          spawnBlastBurst(chargeShot.pos, chargeShot.pos, 2.2);
-          for (let i = 0; i < 42; i++) {
+          spawnBlastBurst(chargeShot.pos, chargeShot.pos, 2.4);
+          for (let i = 0; i < 48; i++) {
             const theta = Math.random() * Math.PI * 2;
             const phi = Math.acos(2 * Math.random() - 1);
             const spd = 1.4 + Math.random() * 3.4;
             spawnChargeParticle(
-              chargeShot.pos.x + (Math.random() - 0.5) * 0.06,
-              chargeShot.pos.y + (Math.random() - 0.5) * 0.06,
-              chargeShot.pos.z + (Math.random() - 0.5) * 0.06,
+              chargeShot.pos.x + (Math.random() - 0.5) * 0.08,
+              chargeShot.pos.y + (Math.random() - 0.5) * 0.08,
+              chargeShot.pos.z + (Math.random() - 0.5) * 0.08,
               Math.sin(phi) * Math.cos(theta) * spd,
               Math.cos(phi) * spd,
               Math.sin(phi) * Math.sin(theta) * spd,
               0.011 + Math.random() * 0.016,
-              0.24 + Math.random() * 0.34
+              0.26 + Math.random() * 0.36
             );
           }
 
           sound.playChargeBlast(true);
           if (chargeShot.sourceType === 'vr' && chargeShot.hand) {
-            pulseHandHaptics(chargeShot.hand, 1.0, 180, 0);
+            pulseHandHaptics(chargeShot.hand, 1.0, 200, 0);
           }
 
           chargeShot.state = 'IDLE';
@@ -7046,14 +8003,14 @@
         if (overTable && p.pos.y <= floorY) {
           p.pos.y = floorY;
           if (!p.bounced) {
-            p.vel.y = Math.abs(p.vel.y) * 0.32;
-            p.vel.x *= 0.65;
-            p.vel.z *= 0.65;
+            p.vel.y = Math.abs(p.vel.y) * 0.16;
+            p.vel.x *= 0.42;
+            p.vel.z *= 0.42;
             p.bounced = true;
           } else {
             p.vel.y = 0;
-            p.vel.x *= 0.85;
-            p.vel.z *= 0.85;
+            p.vel.x *= 0.62;
+            p.vel.z *= 0.62;
           }
         }
 
@@ -7093,11 +8050,10 @@
     }
 
     // =========================================================================
-    // Desktop Preview Controls (Mouse Drag Look + Click Start / Punch / Beam / Charge Shot)
+    // Desktop Preview Controls (Mouse Drag Look + Click Rifle / Punch / Charge Shot)
     // =========================================================================
     let isPointerDown = false;
-    let pointerMode = 'none'; // 'none' | 'charge' | 'pending_beam' | 'beam' | 'drag' | 'normal' | 'cancelled'
-    let pointerDownTime = 0;
+    let pointerMode = 'none'; // 'none' | 'charge' | 'right_punch' | 'normal' | 'cancelled'
     let lastPtrX = 0;
     let lastPtrY = 0;
     let dragDistance = 0;
@@ -7105,6 +8061,54 @@
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     const punchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(TABLE_Y + 0.11));
+    const desktopRifleOrigin = new THREE.Vector3();
+    const desktopRifleDir = new THREE.Vector3();
+    const desktopRifleTarget = new THREE.Vector3();
+
+    function fireDesktopRifleAt(clientX, clientY) {
+      ndc.x = (clientX / window.innerWidth) * 2 - 1;
+      ndc.y = -(clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+
+      camera.getWorldPosition(beamTmpPos);
+      beamTmpUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+      desktopRifleOrigin
+        .copy(beamTmpPos)
+        .addScaledVector(beamTmpUp, -0.10)
+        .addScaledVector(raycaster.ray.direction, 0.16);
+
+      // Pinpoint convergence distance onto clicked target (UFO, Attack Heli, Tank, or diorama)
+      let aimDist = 2.0;
+      let lockedTarget = false;
+
+      if (ufo.state === 'FLYING' && raycaster.ray.distanceSqToPoint(ufo.pos) <= 0.14 * 0.14) {
+        desktopRifleTarget.copy(ufo.pos);
+        lockedTarget = true;
+      } else if (attackHeli.state === 'FLYING' && raycaster.ray.distanceSqToPoint(attackHeli.pos) <= 0.12 * 0.12) {
+        desktopRifleTarget.copy(attackHeli.pos);
+        lockedTarget = true;
+      } else {
+        for (let i = 0; i < MAX_TANKS; i++) {
+          const t = tanks[i];
+          if (t.state !== 'ACTIVE') continue;
+          if (raycaster.ray.distanceSqToPoint(t.pos) <= 0.08 * 0.08) {
+            desktopRifleTarget.copy(t.pos);
+            lockedTarget = true;
+            break;
+          }
+        }
+      }
+
+      if (!lockedTarget) {
+        if (raycaster.ray.intersectPlane(punchPlane, desktopRifleTarget)) {
+          aimDist = Math.max(0.55, Math.min(3.2, desktopRifleTarget.distanceTo(raycaster.ray.origin)));
+        }
+        desktopRifleTarget.copy(raycaster.ray.origin).addScaledVector(raycaster.ray.direction, aimDist);
+      }
+
+      desktopRifleDir.subVectors(desktopRifleTarget, desktopRifleOrigin).normalize();
+      fireBeamRifle('desktop', null, desktopRifleOrigin, desktopRifleDir);
+    }
 
     function launchDesktopSwipe(clientX, clientY) {
       ndc.x = (clientX / window.innerWidth) * 2 - 1;
@@ -7112,10 +8116,10 @@
       raycaster.setFromCamera(ndc, camera);
 
       const target = new THREE.Vector3();
-      // Priority desktop ray-aim: incoming missiles (parry), News Heli (swat), Attack Heli (deflect), then diorama plane
+      // Priority desktop ray-aim: incoming missiles / tank shells (parry), News Heli (swat), Attack Heli, Ground Tanks, then diorama plane
       let aimY = TABLE_Y + 0.12;
       let lockedAirTarget = false;
-      let lockedMissile = false;
+      let lockedProjectile = false;
 
       for (let i = 0; i < MAX_MISSILES; i++) {
         const m = missilePool[i];
@@ -7124,8 +8128,21 @@
           target.copy(m.pos);
           aimY = m.pos.y;
           lockedAirTarget = true;
-          lockedMissile = true;
+          lockedProjectile = true;
           break;
+        }
+      }
+      if (!lockedAirTarget) {
+        for (let i = 0; i < MAX_TANK_SHELLS; i++) {
+          const s = tankShellPool[i];
+          if (!s.active || s.state !== 'ENEMY') continue;
+          if (raycaster.ray.distanceSqToPoint(s.pos) <= 0.16 * 0.16) {
+            target.copy(s.pos);
+            aimY = s.pos.y;
+            lockedAirTarget = true;
+            lockedProjectile = true;
+            break;
+          }
         }
       }
       if (!lockedAirTarget && heli.state === 'FLYING') {
@@ -7143,13 +8160,25 @@
         }
       }
       if (!lockedAirTarget) {
+        for (let i = 0; i < MAX_TANKS; i++) {
+          const t = tanks[i];
+          if (t.state !== 'ACTIVE') continue;
+          if (raycaster.ray.distanceSqToPoint(t.pos) <= 0.08 * 0.08) {
+            target.copy(t.pos);
+            aimY = t.pos.y + 0.02;
+            lockedAirTarget = true;
+            break;
+          }
+        }
+      }
+      if (!lockedAirTarget) {
         if (!raycaster.ray.intersectPlane(punchPlane, target)) return;
         target.x = Math.max(-TABLE_HALF, Math.min(TABLE_HALF, target.x));
         target.z = Math.max(TABLE_CENTER_Z - TABLE_HALF, Math.min(TABLE_CENTER_Z + TABLE_HALF, target.z));
       }
 
-      if (lockedMissile) {
-        // Drive desktop parry fist directly through missile back toward the diorama city
+      if (lockedProjectile) {
+        // Drive desktop parry fist directly through incoming missile/shell back toward the diorama city
         tmpVecB.set(0, TABLE_Y + 0.10, TABLE_CENTER_Z).sub(target).normalize();
         desktopFist.startPos.copy(target).addScaledVector(tmpVecB, -0.22);
         desktopFist.endPos.copy(target).addScaledVector(tmpVecB, 0.26);
@@ -7166,25 +8195,23 @@
       desktopFist.mesh.position.copy(desktopFist.currPos);
     }
 
+    renderer.domElement.addEventListener('contextmenu', (e) => {
+      if (!renderer.xr.isPresenting) e.preventDefault();
+    });
+
     renderer.domElement.addEventListener('pointerdown', (e) => {
       if (renderer.xr.isPresenting) return;
       isPointerDown = true;
-      pointerMode = 'normal';
-      pointerDownTime = performance.now();
+      pointerMode = e.button === 2 ? 'right_punch' : 'normal';
       lastPtrX = e.clientX;
       lastPtrY = e.clientY;
       dragDistance = 0;
 
-      if (e.button === 0 && gameState === 'PLAYING' && !isEnergyAttackBusy()) {
-        if (beamGauge >= 100) {
-          // 100% MAX: press to charge blue-white energy sphere, release to fire toward screen center
-          sound.unlock();
-          startChargeShot('desktop', null);
-          pointerMode = 'charge';
-        } else if (beamGauge >= BEAM_MIN_GAUGE) {
-          // 1%..99%: hold for normal beam; quick click still punches; drag still looks around
-          pointerMode = 'pending_beam';
-        }
+      if (e.button === 0 && gameState === 'PLAYING' && !isEnergyAttackBusy() && beamGauge >= 100) {
+        // 100% MAX: press to charge blue-white energy sphere, release to fire toward screen center
+        sound.unlock();
+        startChargeShot('desktop', null);
+        pointerMode = 'charge';
       }
     });
 
@@ -7195,10 +8222,6 @@
       lastPtrX = e.clientX;
       lastPtrY = e.clientY;
       dragDistance += Math.hypot(dx, dy);
-
-      if (pointerMode === 'pending_beam' && dragDistance >= 10) {
-        pointerMode = 'drag';
-      }
 
       camYaw -= dx * 0.0042;
       camPitch = Math.max(-1.15, Math.min(0.85, camPitch - dy * 0.0042));
@@ -7222,15 +8245,20 @@
         return;
       }
 
-      if (beam.active && beam.sourceType === 'desktop') {
-        stopBeam();
-      }
-      if (renderer.xr.isPresenting || mode === 'beam' || mode === 'cancelled' || !allowClickAction) return;
+      if (renderer.xr.isPresenting || mode === 'cancelled' || !allowClickAction) return;
 
       if (dragDistance < 8 && e) {
         sound.unlock();
         if (gameState === 'PLAYING') {
-          launchDesktopSwipe(e.clientX, e.clientY);
+          if (mode === 'right_punch') {
+            launchDesktopSwipe(e.clientX, e.clientY);
+          } else if (beamGauge >= RIFLE_GAUGE_COST && beamGauge < 100 && !isEnergyAttackBusy()) {
+            // Phase 5 Desktop: Click fires single-shot Beam Rifle when >= 8% gauge
+            fireDesktopRifleAt(e.clientX, e.clientY);
+          } else if (beamGauge < RIFLE_GAUGE_COST) {
+            // Below 8% gauge: Left-click punches so player can smash blocks to charge gauge
+            launchDesktopSwipe(e.clientX, e.clientY);
+          }
         } else {
           handleTriggerAction();
         }
@@ -7303,7 +8331,7 @@
 
             session.addEventListener('end', () => {
               currentXRSession = null;
-              stopBeam();
+              resetBeamRifle();
               resetChargeShot();
               hands.forEach((h) => {
                 h.triggerHeld = false;
@@ -7436,21 +8464,6 @@
           resetHoldProgress = 0;
           hudNeedsRedraw = true;
         }
-        // Desktop hold-to-fire Normal Beam when 1% <= gauge < 100%
-        if (
-          isPointerDown &&
-          pointerMode === 'pending_beam' &&
-          gameState === 'PLAYING' &&
-          !isEnergyAttackBusy() &&
-          beamGauge >= BEAM_MIN_GAUGE &&
-          beamGauge < 100 &&
-          dragDistance < 10 &&
-          (nowMs - pointerDownTime) >= DESKTOP_BEAM_HOLD_MS
-        ) {
-          sound.unlock();
-          startBeam('desktop', null);
-          pointerMode = 'beam';
-        }
         if (desktopFist.active) {
           // Desktop click-swipe virtual fist animation
           desktopFist.timer += rawDt;
@@ -7480,9 +8493,10 @@
           resultElapsed = 0;
           slowMoTimer = 0;
           clearHudPopup();
-          stopBeam();
+          resetBeamRifle();
           resetChargeShot();
           clearMissiles();
+          clearTankShells();
           desktopFist.active = false;
           desktopFist.mesh.visible = false;
           sound.playFinish();
@@ -7496,8 +8510,8 @@
         }
       }
 
-      // Update Normal Beam, Charge Shot, Blast Effects, Red-Hot Explosions, Physics, Tower, Props, Fuel Tanks, Helicopters, Missiles & Ambient Elements
-      updateBeam(simDt, nowSec);
+      // Update Beam Rifle, Charge Shot, Blast Effects, Molten/Red-Hot Blocks, Physics, Tower, Props, Fuel Tanks, Helicopters, Missiles, Tanks, UFO & Ambient Elements
+      updateBeamRifle(simDt, nowSec);
       updateChargeShot(simDt, nowSec);
       updateChargeEffects(simDt);
       updateRedHotBlocks(simDt);
@@ -7511,6 +8525,9 @@
       updateHelicopter(simDt, nowSec);
       updateAttackHelicopter(simDt, nowSec);
       updateMissiles(simDt, nowSec);
+      updateTanks(simDt, nowSec);
+      updateTankShells(simDt, nowSec);
+      updateUfo(simDt, nowSec);
       updatePlayerDamageFeedback(rawDt);
 
       // HUD bounce animation (72fps mesh scale) & throttled canvas texture upload
