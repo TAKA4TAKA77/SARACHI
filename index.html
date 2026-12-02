@@ -105,7 +105,7 @@
       <button id="vr-button" disabled>VR CHECKING...</button>
       <button id="reset-button" type="button">リセット (R)</button>
     </div>
-    <div id="hint">ドラッグで見回す ／ クリックで開始・ライフル発射（8%未満・右クリックでパンチ） ／ 100%押し→離しで貯め撃ち（VRはトリガー） ／ Rキーでリセット</div>
+    <div id="hint">ドラッグで見回す ／ クリックで開始・ライフル発射（8%未満・右クリックでパンチ） ／ 100%押し→離しで貯め撃ち（VRはトリガー） ／ Spaceで両拳叩きつけ（1回限り） ／ Rキーでリセット</div>
   </div>
 
   <script type="module">
@@ -144,8 +144,11 @@
     const FIST_RADIUS = 0.072;
     const FIST_MIN_SPEED = 0.75;         // Preserved Phase 4 normal building threshold
     const FIST_BASE_FLOOR_MIN_SPEED = 1.10; // Preserved Phase 4 1F foundation threshold
-    const DOMINO_MIN_SPEED_SQ = 0.36;    // Phase 5: calibrated to heavier topple speeds (~0.60 m/s)
-    const DOMINO_BASE_MIN_SPEED_SQ = 0.64; // Phase 5: 1F domino threshold (~0.80 m/s)
+    const DOMINO_MIN_SPEED = 0.78;       // Phase 6: raised domino propagation speed threshold (~0.78 m/s, was 0.60)
+    const DOMINO_BASE_MIN_SPEED = 1.00;  // Phase 6: raised 1F domino propagation threshold (~1.00 m/s, was 0.80)
+    const DOMINO_MIN_SPEED_SQ = DOMINO_MIN_SPEED * DOMINO_MIN_SPEED;
+    const DOMINO_BASE_MIN_SPEED_SQ = DOMINO_BASE_MIN_SPEED * DOMINO_BASE_MIN_SPEED;
+    const DOMINO_IMPULSE_TRANSMIT_MULT = 0.60; // Phase 6: attenuate domino collision impulse transfer to 0.6x
     const DOMINO_MAX_DEPTH = 1;          // Limit chain propagation to 1 neighbor hop
     const BREAK_DIST = 0.042;
     const SLEEP_LIN_SQ = 0.0035;
@@ -271,6 +274,60 @@
     const UFO_MAX_HP = 2;                        // 2 rifle hits, or 1 Charge Shot direct hit
     const UFO_HIT_RADIUS = 0.088;                // Fair hit sphere for fast aerial target
     const UFO_REWARD_DAMAGE = 3000;              // +3,000億円 huge bonus on shootdown
+
+    // Phase 6-1: Debris Salvage Judgment (Detached ground debris resting 2.0s -> 50% damage, 0% gauge)
+    const DEBRIS_SALVAGE_REST_TIME = 2.0;        // Seconds of stillness on table to auto-salvage
+    const DEBRIS_SALVAGE_PRICE_MULT = 0.50;      // 50% of normal block price on auto-salvage
+    const DEBRIS_GROUND_Y_TOLERANCE = 0.008;     // Height tolerance above table contact plane (m)
+    const DEBRIS_BASE_DETACH_DIST = 0.028;       // Minimum 1F displacement to count as detached debris (m)
+    const DEBRIS_BASE_TILT_COS = 0.88;           // 1F tilt cosine below which it counts as toppled debris
+    const DEBRIS_REST_LIN_SQ = 0.0045;           // Linear speed^2 threshold for resting debris
+    const DEBRIS_REST_ANG_SQ = 0.08;             // Angular speed^2 threshold for resting debris
+    const DEBRIS_CRUMBLE_DURATION = 0.38;        // Crumble-and-vanish animation duration for salvaged debris (s)
+    const BROKEN_SETTLE_CRUMBLE_DELAY = 0.45;    // Delay after settling before already-broken blocks crumble away (s)
+    const BROKEN_CRUMBLE_DURATION = 0.30;        // Crumble-and-vanish animation duration for broken blocks (s)
+
+    // Phase 6-2: Finishing Move / Dual-Fist Table Slam (1 use per play)
+    const FINISHER_MAX_USES = 1;                 // Usable once per play (not consumed on misfire)
+    const FINISHER_SYNC_WINDOW = 0.15;           // Simultaneous dual-fist detection window (s)
+    const FINISHER_MIN_SPEED = 1.0;              // Minimum speed per fist (m/s)
+    const FINISHER_MIN_DOWN_VEL = -0.25;         // Downward velocity component required to count as a table slam (m/s)
+    const FINISHER_TABLE_Y_MIN = TABLE_Y - 0.12; // Lower Y bound of table slam zone (m)
+    const FINISHER_TABLE_Y_MAX = TABLE_Y + 0.14; // Upper Y bound of table slam zone (m)
+    const FINISHER_TABLE_XZ_MARGIN = 0.14;       // Horizontal margin around table edges (m)
+    const FINISHER_SHOCKWAVE_RADIUS = CELL_SIZE * 2.0; // ~2 cells shockwave radius from dual-fist midpoint (~0.21m)
+    const FINISHER_COOLDOWN = 0.50;              // Guard cooldown between slam checks (s)
+    const FINISHER_INTACT_IMPULSE_H = 0.52;      // Horizontal shake/topple impulse applied to intact blocks
+    const FINISHER_INTACT_IMPULSE_Y = 0.10;      // Mild upward hop for intact blocks (no damage)
+    const FINISHER_INTACT_ANG_IMPULSE = 2.8;     // Tipping torque for intact blocks
+
+    // Phase 6-3: Fever State "更地RUSH" (25 blocks in 8s / Tower Collapse / UFO Down)
+    const RUSH_BLOCK_WINDOW = 8.0;               // Rolling window for 25-block destruction trigger (s)
+    const RUSH_BLOCK_THRESHOLD = 25;             // Blocks destroyed within window to trigger RUSH
+    const RUSH_BASE_DURATION = 6.0;              // Initial RUSH duration (s)
+    const RUSH_EXTEND_AMOUNT = 3.0;              // Extension on Heli shootdown or Tank destruction during RUSH (s)
+    const RUSH_MAX_DURATION = 12.0;              // Maximum RUSH timer cap (s)
+    const RUSH_DAMAGE_MULT = 2.0;                // 2x damage score during RUSH
+    const RUSH_GAUGE_MULT = 2.0;                 // 2x beam gauge gain during RUSH (rifle cost stays 8%)
+    const RUSH_MISSILE_FIRE_INTERVAL = 2.2;      // Risk: Attack Heli missile interval shortened 3.0s -> 2.2s
+    const NORMAL_SKY_COLOR_HEX = 0x020308;       // Default night sky & fog color
+    const RUSH_SKY_COLOR_HEX = 0x2c1e06;         // Golden-tinted sky & fog color during RUSH
+    const NORMAL_WINDOW_EMISSIVE_HEX = 0xffffff; // Default building window emissive tint
+    const RUSH_WINDOW_EMISSIVE_HEX = 0xffcf48;   // Golden window light tint during RUSH
+    const RUSH_WINDOW_EMISSIVE_BOOST = 0.38;     // Extra window emissive brightness during RUSH
+    const RUSH_VISUAL_LERP_SPEED = 4.5;          // Atmosphere transition speed (1/s)
+
+    // Phase 6-4: Building Tenacity / Structural Bonus (Tower excluded)
+    const TENACITY_HIGH_RATIO = 0.70;            // >= 70% intact blocks -> 1.4x break/separation threshold
+    const TENACITY_HIGH_MULT = 1.40;
+    const TENACITY_MID_RATIO = 0.45;             // 45%..70% intact blocks -> 1.2x stepped threshold
+    const TENACITY_MID_MULT = 1.20;
+    const TENACITY_LOW_RATIO = 0.25;             // 25%..45% intact blocks -> 1.08x stepped threshold (< 25% -> 1.0x)
+    const TENACITY_LOW_MULT = 1.08;
+    const BLAST_BREAK_MIN_FORCE = 1.15;          // Base radial blast force threshold scaled by building tenacity
+    const TOWER_SHOCKWAVE_FORCE = 2.40;          // Landmark Tower collapse shockwave base force
+    const CHARGE_CORRIDOR_FORCE = 2.25;          // Charge Shot corridor blast base force
+    const CHARGE_FINAL_FORCE = 3.20;             // Charge Shot final blast base force
 
     // =========================================================================
     // Scene, Camera, Renderer
@@ -951,6 +1008,7 @@
         this.lastTowerClangTime = 0;
         this.lastMetalDeflectTime = 0;
         this.lastTowerCrackTime = 0;
+        this.lastCrumbleTime = 0;
         this.chargeNodes = null;
       }
 
@@ -2112,6 +2170,178 @@
           osc.stop(t0 + 0.32);
         });
       }
+
+      playDebrisCrumble() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        if (now - this.lastCrumbleTime < 0.07) return;
+        this.lastCrumbleTime = now;
+
+        // Soft sandy concrete crumble as salvaged debris dissolves
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(520 + Math.random() * 180, now);
+        filter.frequency.exponentialRampToValueAtTime(160, now + 0.22);
+        filter.Q.value = 1.1;
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.14, now + 0.015);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        noise.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(this.master);
+        noise.start(now, Math.random() * 0.4, 0.26);
+
+        const thud = this.ctx.createOscillator();
+        thud.type = 'sine';
+        thud.frequency.setValueAtTime(105 + Math.random() * 20, now);
+        thud.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+        const tGain = this.ctx.createGain();
+        tGain.gain.setValueAtTime(0.001, now);
+        tGain.gain.linearRampToValueAtTime(0.12, now + 0.008);
+        tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        thud.connect(tGain);
+        tGain.connect(this.master);
+        thud.start(now);
+        thud.stop(now + 0.18);
+      }
+
+      playFinisherSlam() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+
+        // 1. Massive seismic sub-bass drop
+        const sub = this.ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(108, now);
+        sub.frequency.exponentialRampToValueAtTime(24, now + 0.72);
+        const subGain = this.ctx.createGain();
+        subGain.gain.setValueAtTime(0.001, now);
+        subGain.gain.linearRampToValueAtTime(0.88, now + 0.012);
+        subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.78);
+        sub.connect(subGain);
+        subGain.connect(this.master);
+        sub.start(now);
+        sub.stop(now + 0.80);
+
+        // 2. Heavy stone/earth shockwave impact crunch
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1950, now);
+        lp.frequency.exponentialRampToValueAtTime(120, now + 0.62);
+        lp.Q.value = 1.4;
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.72, now + 0.008);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+        noise.connect(lp);
+        lp.connect(nGain);
+        nGain.connect(this.master);
+        noise.start(now, Math.random() * 0.2, 0.68);
+
+        // 3. Resonant deep metallic shock-gong ring
+        [156, 234, 352].forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          osc.type = idx === 0 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + 0.56);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(0.24 / (idx + 1), now + 0.01);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+          osc.connect(g);
+          g.connect(this.master);
+          osc.start(now);
+          osc.stop(now + 0.60);
+        });
+      }
+
+      playRushFanfare() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+
+        // Low heroic punch
+        const bass = this.ctx.createOscillator();
+        bass.type = 'triangle';
+        bass.frequency.setValueAtTime(130.81, now); // C3
+        bass.frequency.exponentialRampToValueAtTime(65.41, now + 0.45);
+        const bGain = this.ctx.createGain();
+        bGain.gain.setValueAtTime(0.001, now);
+        bGain.gain.linearRampToValueAtTime(0.36, now + 0.015);
+        bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+        bass.connect(bGain);
+        bGain.connect(this.master);
+        bass.start(now);
+        bass.stop(now + 0.55);
+
+        // Ascending golden brass-synth fanfare (C5 - E5 - G5 - B5 - C6)
+        const notes = [523.25, 659.25, 783.99, 987.77, 1046.5];
+        notes.forEach((freq, idx) => {
+          const t0 = now + idx * 0.068;
+          const isFinal = idx === notes.length - 1;
+          const dur = isFinal ? 0.62 : 0.24;
+
+          const osc = this.ctx.createOscillator();
+          osc.type = isFinal ? 'sawtooth' : 'triangle';
+          osc.frequency.setValueAtTime(freq, t0);
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(isFinal ? 3600 : 2800, t0);
+          filter.frequency.exponentialRampToValueAtTime(1400, t0 + dur);
+
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.linearRampToValueAtTime(isFinal ? 0.22 : 0.18, t0 + 0.014);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+
+          osc.connect(filter);
+          filter.connect(g);
+          g.connect(this.master);
+          osc.start(t0);
+          osc.stop(t0 + dur + 0.03);
+
+          if (isFinal) {
+            // Shimmering fifth & octave harmonic on climax note
+            [1567.98, 2093.0].forEach((hFreq, hIdx) => {
+              const hOsc = this.ctx.createOscillator();
+              hOsc.type = 'sine';
+              hOsc.frequency.setValueAtTime(hFreq, t0 + 0.02);
+              const hGain = this.ctx.createGain();
+              hGain.gain.setValueAtTime(0.001, t0 + 0.02);
+              hGain.gain.linearRampToValueAtTime(0.11 / (hIdx + 1), t0 + 0.045);
+              hGain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.68);
+              hOsc.connect(hGain);
+              hGain.connect(this.master);
+              hOsc.start(t0 + 0.02);
+              hOsc.stop(t0 + 0.70);
+            });
+          }
+        });
+      }
+
+      playRushExtend() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        [783.99, 1046.5, 1318.5].forEach((freq, idx) => {
+          const t0 = now + idx * 0.048;
+          const osc = this.ctx.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, t0);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.linearRampToValueAtTime(0.16, t0 + 0.01);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+          osc.connect(g);
+          g.connect(this.master);
+          osc.start(t0);
+          osc.stop(t0 + 0.24);
+        });
+      }
     }
 
     const sound = new SoundEngine();
@@ -2362,6 +2592,12 @@
             hp: 1,
             cracked: false,
             hitCooldown: 0,
+            detached: false,
+            debrisRestTime: 0,
+            crumbleTimer: 0,
+            crumbleDuration: DEBRIS_CRUMBLE_DURATION,
+            brokenSettleTime: 0,
+            vanished: false,
             price
           };
           blocks.push(block);
@@ -2478,6 +2714,12 @@
           hp: TOWER_MAX_HP,
           cracked: false,
           hitCooldown: 0,
+          detached: false,
+          debrisRestTime: 0,
+          crumbleTimer: 0,
+          crumbleDuration: DEBRIS_CRUMBLE_DURATION,
+          brokenSettleTime: 0,
+          vanished: false,
           price: TOWER_FLOOR_PRICES[f]
         };
         blocks.push(block);
@@ -2561,7 +2803,7 @@
       for (let i = 0; i < waterTankProps.length; i++) {
         const p = waterTankProps[i];
         const top = buildings[p.bldgIndex].topBlock;
-        if (top.outOfBounds || top.beamExploded) {
+        if (top.outOfBounds || top.vanished || top.beamExploded) {
           tmpMat.makeScale(0, 0, 0);
         } else {
           tmpPos.set(p.ox, top.hy + 0.0065 * p.scale, p.oz).applyQuaternion(top.quat).add(top.pos);
@@ -2575,7 +2817,7 @@
       for (let i = 0; i < neonSignProps.length; i++) {
         const p = neonSignProps[i];
         const top = buildings[p.bldgIndex].topBlock;
-        if (top.outOfBounds || top.beamExploded || top.broken) {
+        if (top.outOfBounds || top.vanished || top.beamExploded || top.broken) {
           tmpMat.makeScale(0, 0, 0);
         } else {
           tmpPos.set(p.ox, top.hy + 0.0085, p.oz).applyQuaternion(top.quat).add(top.pos);
@@ -2591,7 +2833,7 @@
       for (let i = 0; i < antennaProps.length; i++) {
         const p = antennaProps[i];
         const top = buildings[p.bldgIndex].topBlock;
-        if (top.outOfBounds || top.beamExploded) {
+        if (top.outOfBounds || top.vanished || top.beamExploded) {
           tmpMat.makeScale(0, 0, 0);
         } else {
           tmpPos.set(p.ox, top.hy + 0.016 * p.scaleH, p.oz).applyQuaternion(top.quat).add(top.pos);
@@ -2719,7 +2961,7 @@
 
     function updateTowerVisuals(nowSec) {
       const top = towerBuilding.topBlock;
-      if (top.outOfBounds) {
+      if (top.outOfBounds || top.vanished) {
         towerSpireGroup.visible = false;
         return;
       }
@@ -3045,6 +3287,7 @@
     // Game state variables
     let gameState = 'TITLE'; // 'TITLE' | 'PLAYING' | 'RESULT'
     let timeLeft = GAME_DURATION;
+    let gameElapsed = 0;
     let totalDamage = 0;
     let brokenBlocksCount = 0;
     let beamGauge = 0;       // 0..100%
@@ -3056,6 +3299,147 @@
     let slowMoTimer = 0;       // Real-time countdown for Landmark Tower collapse slow-motion
     let hudNeedsRedraw = true;
     let lastHudDrawTime = -1;
+
+    // Phase 6-2: Finishing Move (1 use per play) state
+    let finisherUsesLeft = FINISHER_MAX_USES;
+    let finisherCooldown = 0;
+    const finisherOriginTmp = new THREE.Vector3();
+
+    // Phase 6-3: Fever State "更地RUSH" state & golden atmosphere palette
+    const rushState = {
+      active: false,
+      timeLeft: 0,
+      visualBlend: 0
+    };
+    const recentBreakTimes = [];
+    const rushNormalSkyColor = new THREE.Color(NORMAL_SKY_COLOR_HEX);
+    const rushGoldSkyColor = new THREE.Color(RUSH_SKY_COLOR_HEX);
+    const rushNormalHemiColor = new THREE.Color(0x3a4d7a);
+    const rushGoldHemiColor = new THREE.Color(0xffcf6e);
+    const rushNormalMoonColor = new THREE.Color(0xa8c0f0);
+    const rushGoldMoonColor = new THREE.Color(0xffe094);
+    const rushNormalGlowColor = new THREE.Color(0xffbb66);
+    const rushGoldGlowColor = new THREE.Color(0xffdc4e);
+    const rushNormalRimColor = new THREE.Color(0x3b4d70);
+    const rushGoldRimColor = new THREE.Color(0xffcc44);
+    const rushNormalWinEmissive = new THREE.Color(NORMAL_WINDOW_EMISSIVE_HEX);
+    const rushGoldWinEmissive = new THREE.Color(RUSH_WINDOW_EMISSIVE_HEX);
+    const rushWallMats = [
+      { mat: wallMatA, baseIntensity: 1.05 },
+      { mat: wallMatB, baseIntensity: 1.05 },
+      { mat: wallMatC, baseIntensity: 1.08 },
+      { mat: towerWallMat, baseIntensity: 1.25 }
+    ];
+
+    function addDamageScore(baseAmount) {
+      const mult = rushState.active ? RUSH_DAMAGE_MULT : 1.0;
+      const added = Math.round(baseAmount * mult);
+      totalDamage += added;
+      return added;
+    }
+
+    function addBeamGauge(baseAmount) {
+      if (baseAmount <= 0 || gameState !== 'PLAYING' || chargeShot.state === 'CHARGING') return 0;
+      const mult = rushState.active ? RUSH_GAUGE_MULT : 1.0;
+      const added = baseAmount * mult;
+      const prevGauge = beamGauge;
+      beamGauge = Math.min(100, beamGauge + added);
+      if (prevGauge < 100 && beamGauge >= 100 && !beamReadyPlayed) {
+        beamReadyPlayed = true;
+        sound.playBeamReady();
+      }
+      return added;
+    }
+
+    function triggerSarachiRush(triggerLabel, showPopup = true) {
+      if (gameState !== 'PLAYING') return false;
+      recentBreakTimes.length = 0;
+
+      if (rushState.active) {
+        rushState.timeLeft = Math.min(RUSH_MAX_DURATION, Math.max(rushState.timeLeft + RUSH_EXTEND_AMOUNT, RUSH_BASE_DURATION));
+        sound.playRushExtend();
+        hudNeedsRedraw = true;
+        return true;
+      }
+
+      rushState.active = true;
+      rushState.timeLeft = RUSH_BASE_DURATION;
+      sound.playRushFanfare();
+      hudPulse = 1.0;
+      hudNeedsRedraw = true;
+
+      if (showPopup) {
+        showHudPopup(
+          '★ 更地RUSH 突入!!',
+          `${triggerLabel} ／ 被害＆ゲージ×2（${RUSH_BASE_DURATION.toFixed(0)}秒）`,
+          2.2,
+          '#ffe055',
+          'rgba(255, 195, 40, 0.98)',
+          2
+        );
+      }
+      return true;
+    }
+
+    function extendSarachiRush() {
+      if (gameState !== 'PLAYING' || !rushState.active) return 0;
+      const prev = rushState.timeLeft;
+      rushState.timeLeft = Math.min(RUSH_MAX_DURATION, rushState.timeLeft + RUSH_EXTEND_AMOUNT);
+      const gained = rushState.timeLeft - prev;
+      hudNeedsRedraw = true;
+      if (gained > 0.05) {
+        sound.playRushExtend();
+      }
+      return gained;
+    }
+
+    function applyRushAtmosphere(blend) {
+      scene.background.copy(rushNormalSkyColor).lerp(rushGoldSkyColor, blend);
+      scene.fog.color.copy(scene.background);
+      hemiLight.color.copy(rushNormalHemiColor).lerp(rushGoldHemiColor, blend);
+      moonLight.color.copy(rushNormalMoonColor).lerp(rushGoldMoonColor, blend);
+      cityGlowLight.color.copy(rushNormalGlowColor).lerp(rushGoldGlowColor, blend);
+      cityGlowLight.intensity = 0.65 + blend * 0.72;
+      rimMat.color.copy(rushNormalRimColor).lerp(rushGoldRimColor, blend);
+
+      for (let i = 0; i < rushWallMats.length; i++) {
+        const entry = rushWallMats[i];
+        entry.mat.emissive.copy(rushNormalWinEmissive).lerp(rushGoldWinEmissive, blend);
+        entry.mat.emissiveIntensity = entry.baseIntensity * (1.0 + blend * RUSH_WINDOW_EMISSIVE_BOOST);
+      }
+    }
+
+    function resetSarachiRush() {
+      rushState.active = false;
+      rushState.timeLeft = 0;
+      rushState.visualBlend = 0;
+      recentBreakTimes.length = 0;
+      applyRushAtmosphere(0);
+    }
+
+    function updateSarachiRush(simDt, rawDt) {
+      if (gameState === 'PLAYING' && rushState.active) {
+        rushState.timeLeft = Math.max(0, rushState.timeLeft - simDt);
+        if (rushState.timeLeft <= 0) {
+          rushState.active = false;
+          rushState.timeLeft = 0;
+          recentBreakTimes.length = 0;
+          hudNeedsRedraw = true;
+        }
+      } else if (gameState !== 'PLAYING' && rushState.active) {
+        rushState.active = false;
+        rushState.timeLeft = 0;
+      }
+
+      const targetBlend = rushState.active ? 1.0 : 0.0;
+      if (Math.abs(rushState.visualBlend - targetBlend) > 0.001) {
+        rushState.visualBlend += (targetBlend - rushState.visualBlend) * Math.min(1, rawDt * RUSH_VISUAL_LERP_SPEED);
+        if (Math.abs(rushState.visualBlend - targetBlend) <= 0.002) {
+          rushState.visualBlend = targetBlend;
+        }
+        applyRushAtmosphere(rushState.visualBlend);
+      }
+    }
 
     // HUD event popup banner (Landmark Collapse bonus / Helicopter Down gauge bonus)
     const hudPopup = {
@@ -3137,14 +3521,18 @@
       const isRifleFlash = gameState === 'PLAYING' && beamRifle.flashTimer > 0;
       const isRifleReady = gameState === 'PLAYING' && beamGauge >= RIFLE_GAUGE_COST && beamGauge < 100 && chargeShot.state === 'IDLE';
       const isChargeTheme = isChargeReady || isChargeCharging || isChargeFlying;
+      const isRushActive = gameState === 'PLAYING' && rushState.active;
 
       // Sleek semi-transparent dark digital panel
       drawRoundRect(ctx, 16, 16, W - 32, H - 32, 26);
-      ctx.fillStyle = 'rgba(6, 10, 20, 0.78)';
+      ctx.fillStyle = isRushActive ? 'rgba(20, 14, 4, 0.82)' : 'rgba(6, 10, 20, 0.78)';
       ctx.fill();
-      ctx.lineWidth = (isChargeTheme || isRifleFlash || isRifleReady) ? 4 : 3;
+      ctx.lineWidth = isRushActive ? 5 : ((isChargeTheme || isRifleFlash || isRifleReady) ? 4 : 3);
       if (gameState === 'RESULT') {
         ctx.strokeStyle = 'rgba(255, 200, 80, 0.85)';
+      } else if (isRushActive) {
+        const pulse = 0.72 + 0.28 * Math.sin(nowSec * 12.0);
+        ctx.strokeStyle = `rgba(255, 214, 72, ${pulse.toFixed(2)})`;
       } else if (isChargeCharging || isChargeFlying) {
         ctx.strokeStyle = 'rgba(120, 235, 255, 0.96)';
       } else if (isChargeReady) {
@@ -3217,9 +3605,9 @@
         ctx.fillText('SECONDS', 184, 294);
 
         // Right column: Total Damage
-        ctx.fillStyle = '#d4b46a';
+        ctx.fillStyle = isRushActive ? '#ffe46b' : '#d4b46a';
         ctx.font = '700 30px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('被害総額', 678, 92);
+        ctx.fillText(isRushActive ? '被害総額  ×2 RUSH!!' : '被害総額', 678, 92);
 
         const dmgStr = formatDamage(totalDamage);
         const bounceScale = 1.0 + hudPulse * 0.12;
@@ -3252,6 +3640,10 @@
           ctx.fillStyle = '#9beeff';
           ctx.font = '800 23px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
           ctx.fillText('BEAM GAUGE', barX, 384);
+        } else if (isRushActive) {
+          ctx.fillStyle = '#ffe170';
+          ctx.font = '800 22px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText(`BEAM GAUGE（獲得×2／ライフル1発${RIFLE_GAUGE_COST}%）`, barX, 384);
         } else {
           ctx.fillStyle = (isRifleFlash || isRifleReady) ? '#ff99ff' : '#9ab4e2';
           ctx.font = '800 22px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
@@ -3435,6 +3827,63 @@
         ctx.restore();
       }
 
+      // Phase 6-2: Subtle top-left indicator for 1-per-play Finishing Move (両拳叩きつけ)
+      if (gameState === 'PLAYING') {
+        ctx.save();
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        if (finisherUsesLeft > 0) {
+          ctx.fillStyle = 'rgba(255, 224, 140, 0.78)';
+          ctx.font = '600 18px "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText(`両拳叩きつけ：残り ${finisherUsesLeft}/${FINISHER_MAX_USES}`, 40, 42);
+        } else {
+          ctx.fillStyle = 'rgba(135, 150, 180, 0.50)';
+          ctx.font = '600 18px "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText(`両拳叩きつけ：使用済 (0/${FINISHER_MAX_USES})`, 40, 42);
+        }
+        ctx.restore();
+      }
+
+      // Phase 6-3: Golden "更地RUSH" remaining-time badge in upper-center band
+      if (isRushActive) {
+        ctx.save();
+        const pillW = 372;
+        const pillH = 44;
+        const pillX = (W - pillW) * 0.5;
+        const pillY = 22;
+        drawRoundRect(ctx, pillX, pillY, pillW, pillH, 14);
+        ctx.fillStyle = 'rgba(42, 26, 4, 0.92)';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#ffd855';
+        ctx.shadowColor = 'rgba(255, 196, 40, 0.95)';
+        ctx.shadowBlur = 16;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#fff0a0';
+        ctx.font = '900 22px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+        ctx.fillText(`★ 更地RUSH ×2   残り ${rushState.timeLeft.toFixed(1)}s`, W * 0.5, pillY + 17);
+
+        // Remaining-time golden progress bar inside pill
+        const rBarX = pillX + 16;
+        const rBarY = pillY + pillH - 10;
+        const rBarW = pillW - 32;
+        const rBarH = 5;
+        drawRoundRect(ctx, rBarX, rBarY, rBarW, rBarH, 2.5);
+        ctx.fillStyle = 'rgba(255, 220, 110, 0.22)';
+        ctx.fill();
+        const rFrac = Math.max(0, Math.min(1, rushState.timeLeft / RUSH_MAX_DURATION));
+        if (rFrac > 0.005) {
+          drawRoundRect(ctx, rBarX, rBarY, Math.max(6, rBarW * rFrac), rBarH, 2.5);
+          ctx.fillStyle = '#ffd644';
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
       // Always-visible corner guide: VR grip long-press reset + progress indicator
       ctx.save();
       ctx.textAlign = 'right';
@@ -3526,7 +3975,10 @@
         currPos: new THREE.Vector3(),
         vel: new THREE.Vector3(),
         hasPrev: false,
-        lastHapticTime: 0
+        lastHapticTime: 0,
+        slamTimestamp: -999,
+        slamPos: new THREE.Vector3(),
+        wasInSlamZone: false
       };
 
       controller.addEventListener('connected', (event) => {
@@ -3544,6 +3996,8 @@
         hand.squeezeTriggered = false;
         hand.mesh.visible = false;
         hand.hasPrev = false;
+        hand.slamTimestamp = -999;
+        hand.wasInSlamZone = false;
         if (chargeShot.state === 'CHARGING' && chargeShot.sourceType === 'vr' && chargeShot.hand === hand) {
           cancelChargeShot();
         } else if (chargeShot.state === 'FLYING' && chargeShot.sourceType === 'vr' && chargeShot.hand === hand) {
@@ -4072,6 +4526,66 @@
       clearChargeEffects();
     }
 
+    // =========================================================================
+    // Phase 6: Building Tenacity, Ground Debris Detection & Debris Salvage
+    // =========================================================================
+    function getBuildingIntactRatio(bldg) {
+      if (!bldg || bldg.blocks.length === 0) return 0;
+      let intact = 0;
+      for (let i = 0; i < bldg.blocks.length; i++) {
+        const blk = bldg.blocks[i];
+        if (!blk.broken && !blk.detached && !blk.outOfBounds && !blk.vanished) {
+          intact++;
+        }
+      }
+      return intact / bldg.blocks.length;
+    }
+
+    // Structural bonus: >= 70% intact -> 1.4x threshold, stepping down toward 1.0x (Tower excluded)
+    function getBuildingTenacityMultiplier(b) {
+      if (!b || b.isTower || b.detached || b.broken) return 1.0;
+      const ratio = getBuildingIntactRatio(buildings[b.buildingIndex]);
+      if (ratio >= TENACITY_HIGH_RATIO) return TENACITY_HIGH_MULT;
+      if (ratio >= TENACITY_MID_RATIO) return TENACITY_MID_MULT;
+      if (ratio >= TENACITY_LOW_RATIO) return TENACITY_LOW_MULT;
+      return 1.0;
+    }
+
+    // Returns true ONLY for blocks completely detached from their building and lying on the diorama table
+    function isGroundDebris(b) {
+      if (!b || !b.detached || b.broken || b.outOfBounds || b.vanished || b.crumbleTimer > 0) return false;
+      const onTable =
+        Math.abs(b.pos.x) <= TABLE_HALF + 0.015 &&
+        Math.abs(b.pos.z - TABLE_CENTER_Z) <= TABLE_HALF + 0.015;
+      if (!onTable) return false;
+      const qx = b.quat.x, qy = b.quat.y, qz = b.quat.z, qw = b.quat.w;
+      const yx = 2 * (qx * qy + qw * qz);
+      const yy = 1 - 2 * (qx * qx + qz * qz);
+      const yz = 2 * (qy * qz - qw * qx);
+      const supportY = Math.abs(yx) * b.hx + Math.abs(yy) * b.hy + Math.abs(yz) * b.hz;
+      if (b.pos.y > TABLE_Y + supportY + DEBRIS_GROUND_Y_TOLERANCE) return false;
+      if (b.floorIndex === 0) {
+        const movedSq = b.pos.distanceToSquared(b.initPos);
+        if (movedSq < DEBRIS_BASE_DETACH_DIST * DEBRIS_BASE_DETACH_DIST && yy > DEBRIS_BASE_TILT_COS) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    function salvageDebrisBlock(b) {
+      if (!b || b.broken || b.vanished) return;
+      b.debrisRestTime = 0;
+      b.vel.set(0, 0, 0);
+      b.angVel.set(0, 0, 0);
+      b.sleeping = true;
+      b.crumbleDuration = DEBRIS_CRUMBLE_DURATION;
+      b.crumbleTimer = DEBRIS_CRUMBLE_DURATION;
+      registerBlockBroken(b, false, DEBRIS_SALVAGE_PRICE_MULT, false);
+      spawnBurst(b.pos, zeroVec, 0.42);
+      sound.playDebrisCrumble();
+    }
+
     function triggerTowerCollapse(fromBeam = false) {
       if (towerState.collapsed) return;
       towerState.collapsed = true;
@@ -4079,13 +4593,15 @@
       // 0.3s real-time slow motion (timeScale = 0.25)
       slowMoTimer = TOWER_SLOWMO_DURATION;
 
-      // Huge landmark collapse bonus + HUD popup
-      totalDamage += TOWER_COLLAPSE_BONUS;
+      // Huge landmark collapse bonus + trigger/extend 更地RUSH + HUD popup
+      const wasInRush = rushState.active;
+      const bonusAdded = addDamageScore(TOWER_COLLAPSE_BONUS);
+      triggerSarachiRush('TOWER COLLAPSE', false);
       hudPulse = 1.0;
       hudNeedsRedraw = true;
       showHudPopup(
         'LANDMARK COLLAPSE!!',
-        `+${TOWER_COLLAPSE_BONUS.toLocaleString('ja-JP')}億円 BONUS`,
+        `+${bonusAdded.toLocaleString('ja-JP')}億円 & ${wasInRush ? 'RUSH延長!!' : '★更地RUSH突入!!'}`,
         2.8,
         '#ffe26a',
         'rgba(255, 165, 35, 0.96)',
@@ -4097,23 +4613,26 @@
       const tcz = towerBuilding.cz;
       for (let k = 0; k < towerBuilding.blocks.length; k++) {
         const tb = towerBuilding.blocks[k];
-        if (tb.sleeping && !tb.outOfBounds) {
-          const angle = Math.random() * Math.PI * 2;
-          const outSpd = 0.24 + k * 0.055;
-          wakeBlock(
-            tb,
-            Math.cos(angle) * outSpd,
-            0.12 + k * 0.03,
-            Math.sin(angle) * outSpd,
-            (Math.random() - 0.5) * 3.2,
-            (Math.random() - 0.5) * 1.8,
-            (Math.random() - 0.5) * 3.2,
-            DOMINO_MAX_DEPTH,
-            false,
-            fromBeam,
-            BLOCK_BLAST_MAX_SPEED,
-            BLOCK_BLAST_MAX_UP_VEL
-          );
+        if (!tb.outOfBounds && !tb.vanished) {
+          if (tb.sleeping) {
+            const angle = Math.random() * Math.PI * 2;
+            const outSpd = 0.24 + k * 0.055;
+            wakeBlock(
+              tb,
+              Math.cos(angle) * outSpd,
+              0.12 + k * 0.03,
+              Math.sin(angle) * outSpd,
+              (Math.random() - 0.5) * 3.2,
+              (Math.random() - 0.5) * 1.8,
+              (Math.random() - 0.5) * 3.2,
+              DOMINO_MAX_DEPTH,
+              false,
+              fromBeam,
+              BLOCK_BLAST_MAX_SPEED,
+              BLOCK_BLAST_MAX_UP_VEL
+            );
+          }
+          registerBlockBroken(tb, fromBeam);
         }
       }
 
@@ -4130,11 +4649,15 @@
         const rx = dx * invD;
         const rz = dz * invD;
         const falloff = 1.0 - (dist / TOWER_SHOCKWAVE_RADIUS) * 0.32;
+        const shockForce = TOWER_SHOCKWAVE_FORCE * falloff;
 
         let sweptAny = false;
         for (let k = 0; k < bldg.blocks.length; k++) {
           const blk = bldg.blocks[k];
-          if (blk.outOfBounds) continue;
+          if (blk.outOfBounds || blk.vanished) continue;
+          const tenacity = getBuildingTenacityMultiplier(blk);
+          if (blk.sleeping && !blk.detached && shockForce < BLAST_BREAK_MIN_FORCE * tenacity) continue;
+
           const floorBoost = 1.0 + k * 0.12;
           const impH = (0.82 + Math.random() * 0.28) * falloff * floorBoost;
           const impX = rx * impH + (Math.random() - 0.5) * 0.16;
@@ -4152,6 +4675,7 @@
             BLOCK_BLAST_MAX_SPEED,
             BLOCK_BLAST_MAX_UP_VEL
           );
+          registerBlockBroken(blk, fromBeam);
           sweptAny = true;
         }
         if (sweptAny && bldg.blocks.length > 0) {
@@ -4195,20 +4719,29 @@
       }
     }
 
-    function registerBlockBroken(b, fromBeam = false) {
+    function registerBlockBroken(b, fromBeam = false, priceMult = 1.0, grantGauge = true) {
       if (b.broken) return;
       b.broken = true;
+      b.detached = true;
+      b.debrisRestTime = 0;
       brokenBlocksCount++;
-      totalDamage += b.price;
+      addDamageScore(b.price * priceMult);
       hudPulse = 1.0;
       hudNeedsRedraw = true;
 
-      if (gameState === 'PLAYING' && chargeShot.state !== 'CHARGING' && !fromBeam) {
-        const prevGauge = beamGauge;
-        beamGauge = Math.min(100, beamGauge + BEAM_GAUGE_PER_BLOCK);
-        if (prevGauge < 100 && beamGauge >= 100 && !beamReadyPlayed) {
-          beamReadyPlayed = true;
-          sound.playBeamReady();
+      if (gameState === 'PLAYING' && grantGauge && !fromBeam) {
+        addBeamGauge(BEAM_GAUGE_PER_BLOCK);
+      }
+
+      // Phase 6-3: Track rolling 8s block destruction window for 25-block 更地RUSH trigger
+      if (gameState === 'PLAYING' && !rushState.active) {
+        recentBreakTimes.push(gameElapsed);
+        const cutoff = gameElapsed - RUSH_BLOCK_WINDOW;
+        while (recentBreakTimes.length > 0 && recentBreakTimes[0] < cutoff) {
+          recentBreakTimes.shift();
+        }
+        if (recentBreakTimes.length >= RUSH_BLOCK_THRESHOLD) {
+          triggerSarachiRush(`${RUSH_BLOCK_THRESHOLD}ブロック連破!!`, true);
         }
       }
 
@@ -4254,7 +4787,7 @@
     function applyRadialBlast(origin, radius, impulsePower, fromBeam = false) {
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i];
-        if (b.outOfBounds) continue;
+        if (b.outOfBounds || b.vanished || b.crumbleTimer > 0) continue;
         const dx = b.pos.x - origin.x;
         const dy = b.pos.y - origin.y;
         const dz = b.pos.z - origin.z;
@@ -4262,12 +4795,23 @@
         const distSq = dx * dx + dy * dy + dz * dz;
         if (distSq > reach * reach) continue;
 
+        const dist = Math.sqrt(distSq);
+        const falloff = Math.max(0.35, 1.0 - (dist / Math.max(0.01, reach)) * 0.55);
+
+        // Phase 6-4: Normal building structural tenacity against radial blasts (Tower excluded)
+        if (!b.isTower && b.sleeping && !b.detached) {
+          const tenacity = getBuildingTenacityMultiplier(b);
+          const blastForce = impulsePower * falloff;
+          if (blastForce < BLAST_BREAK_MIN_FORCE * tenacity) {
+            continue;
+          }
+        }
+
         if (b.isTower && b.sleeping) {
           const res = tryDamageTowerBlock(b, null, true);
           if (res !== 'destroy') continue;
         }
 
-        const dist = Math.sqrt(distSq);
         let rx, ry, rz;
         if (dist > 1e-4) {
           rx = dx / dist;
@@ -4280,7 +4824,6 @@
           rz = Math.sin(ang);
         }
 
-        const falloff = Math.max(0.35, 1.0 - (dist / Math.max(0.01, reach)) * 0.55);
         const mag = Math.min(1.45, impulsePower * 0.58) * falloff * (0.85 + Math.random() * 0.25);
         const impX = rx * mag + (Math.random() - 0.5) * 0.22;
         const impY = Math.max(0.24, Math.min(0.82, ry * mag * 0.50 + 0.34 + Math.random() * 0.24));
@@ -4314,7 +4857,7 @@
       tank.group.visible = false;
 
       if (gameState === 'PLAYING') {
-        totalDamage += FUEL_TANK_PRICE;
+        addDamageScore(FUEL_TANK_PRICE);
         hudPulse = Math.max(hudPulse, 0.85);
         hudNeedsRedraw = true;
       }
@@ -4605,22 +5148,21 @@
 
       sound.playHeliExplosion();
 
-      // Grant +25% Beam Gauge during active gameplay
-      if (gameState === 'PLAYING' && chargeShot.state !== 'CHARGING') {
-        const prevGauge = beamGauge;
-        beamGauge = Math.min(100, beamGauge + HELI_BEAM_GAUGE_BONUS);
-        if (prevGauge < 100 && beamGauge >= 100 && !beamReadyPlayed) {
-          beamReadyPlayed = true;
-          sound.playBeamReady();
-        }
+      // Grant +25% Beam Gauge (x2 in RUSH) & extend RUSH by +3s during active gameplay
+      if (gameState === 'PLAYING') {
+        const gainedGauge = addBeamGauge(HELI_BEAM_GAUGE_BONUS);
+        const rushExt = extendSarachiRush();
         hudPulse = Math.max(hudPulse, 0.85);
         hudNeedsRedraw = true;
+        const subMsg = rushExt > 0
+          ? `BEAM GAUGE +${Math.round(gainedGauge)}% ／ RUSH +${RUSH_EXTEND_AMOUNT.toFixed(0)}秒!!`
+          : `BEAM GAUGE +${Math.round(gainedGauge || HELI_BEAM_GAUGE_BONUS)}%`;
         showHudPopup(
           'HELI DOWN!!',
-          `BEAM GAUGE +${HELI_BEAM_GAUGE_BONUS}%`,
+          subMsg,
           1.9,
-          '#88f2ff',
-          'rgba(60, 210, 255, 0.92)',
+          rushExt > 0 ? '#ffe46b' : '#88f2ff',
+          rushExt > 0 ? 'rgba(255, 195, 45, 0.96)' : 'rgba(60, 210, 255, 0.92)',
           1
         );
       }
@@ -4981,22 +5523,21 @@
 
       sound.playHeliExplosion();
 
-      // Grant +50% Beam Gauge reward + HUD popup
-      if (gameState === 'PLAYING' && chargeShot.state !== 'CHARGING') {
-        const prevGauge = beamGauge;
-        beamGauge = Math.min(100, beamGauge + ATTACK_HELI_BEAM_GAUGE_BONUS);
-        if (prevGauge < 100 && beamGauge >= 100 && !beamReadyPlayed) {
-          beamReadyPlayed = true;
-          sound.playBeamReady();
-        }
+      // Grant +50% Beam Gauge reward (x2 in RUSH) & extend RUSH by +3s + HUD popup
+      if (gameState === 'PLAYING') {
+        const gainedGauge = addBeamGauge(ATTACK_HELI_BEAM_GAUGE_BONUS);
+        const rushExt = extendSarachiRush();
         hudPulse = Math.max(hudPulse, 1.0);
         hudNeedsRedraw = true;
+        const subMsg = rushExt > 0
+          ? `BEAM GAUGE +${Math.round(gainedGauge)}% ／ RUSH +${RUSH_EXTEND_AMOUNT.toFixed(0)}秒!!`
+          : `BEAM GAUGE +${Math.round(gainedGauge || ATTACK_HELI_BEAM_GAUGE_BONUS)}%`;
         showHudPopup(
           'ATTACK HELI DOWN!!',
-          `BEAM GAUGE +${ATTACK_HELI_BEAM_GAUGE_BONUS}%`,
+          subMsg,
           2.2,
-          '#ff9b55',
-          'rgba(255, 110, 35, 0.96)',
+          rushExt > 0 ? '#ffe46b' : '#ff9b55',
+          rushExt > 0 ? 'rgba(255, 195, 45, 0.96)' : 'rgba(255, 110, 35, 0.96)',
           1
         );
       }
@@ -5107,12 +5648,16 @@
           }
         }
 
-        // Fire 1 missile every ~3.0s toward player head
+        // Fire 1 missile every ~3.0s (shortened to 2.2s during 更地RUSH) toward player head
         if (gameState === 'PLAYING' && attackHeli.entryProgress >= 0.85) {
+          const missileInterval = rushState.active ? RUSH_MISSILE_FIRE_INTERVAL : MISSILE_FIRE_INTERVAL;
+          if (attackHeli.fireTimer > missileInterval) {
+            attackHeli.fireTimer = missileInterval;
+          }
           attackHeli.fireTimer -= dt;
           if (attackHeli.fireTimer <= 0) {
             spawnMissile();
-            attackHeli.fireTimer = MISSILE_FIRE_INTERVAL;
+            attackHeli.fireTimer = missileInterval;
           }
         }
       } else if (attackHeli.state === 'CRASHING') {
@@ -5509,7 +6054,7 @@
           if (m.passedHead) {
             for (let bi = 0; bi < blocks.length; bi++) {
               const b = blocks[bi];
-              if (b.outOfBounds) continue;
+              if (b.outOfBounds || b.vanished) continue;
               closestPointOnSegment(m.prevPos, m.pos, b.pos, missileTmpVec);
               const hitR = b.radius * 0.78 + 0.025;
               if (b.pos.distanceToSquared(missileTmpVec) <= hitR * hitR) {
@@ -5549,7 +6094,7 @@
           let hitSomething = false;
           for (let bi = 0; bi < blocks.length; bi++) {
             const b = blocks[bi];
-            if (b.outOfBounds) continue;
+            if (b.outOfBounds || b.vanished) continue;
             closestPointOnSegment(m.prevPos, m.pos, b.pos, missileTmpVec);
             const hitR = b.radius * 0.82 + 0.028;
             if (b.pos.distanceToSquared(missileTmpVec) <= hitR * hitR) {
@@ -5852,15 +6397,19 @@
       sound.playTankExplosion();
 
       if (gameState === 'PLAYING') {
-        totalDamage += TANK_REWARD_DAMAGE;
+        const added = addDamageScore(TANK_REWARD_DAMAGE);
+        const rushExt = extendSarachiRush();
         hudPulse = Math.max(hudPulse, 1.0);
         hudNeedsRedraw = true;
+        const subMsg = rushExt > 0
+          ? `+${added.toLocaleString('ja-JP')}億円 ／ RUSH +${RUSH_EXTEND_AMOUNT.toFixed(0)}秒!!`
+          : `+${added.toLocaleString('ja-JP')}億円 BONUS`;
         showHudPopup(
           'TANK DESTROYED!!',
-          `+${TANK_REWARD_DAMAGE.toLocaleString('ja-JP')}億円 BONUS`,
+          subMsg,
           2.0,
-          '#ffae42',
-          'rgba(255, 130, 30, 0.95)',
+          rushExt > 0 ? '#ffe46b' : '#ffae42',
+          rushExt > 0 ? 'rgba(255, 195, 40, 0.96)' : 'rgba(255, 130, 30, 0.95)',
           1
         );
       }
@@ -6214,7 +6763,7 @@
             let detonated = false;
             for (let bi = 0; bi < blocks.length; bi++) {
               const b = blocks[bi];
-              if (b.outOfBounds) continue;
+              if (b.outOfBounds || b.vanished) continue;
               closestPointOnSegment(s.prevPos, s.pos, b.pos, tankTmpVec);
               const hitR = b.radius * 0.78 + 0.03;
               if (b.pos.distanceToSquared(tankTmpVec) <= hitR * hitR) {
@@ -6242,7 +6791,7 @@
           let hitSomething = false;
           for (let bi = 0; bi < blocks.length; bi++) {
             const b = blocks[bi];
-            if (b.outOfBounds) continue;
+            if (b.outOfBounds || b.vanished) continue;
             closestPointOnSegment(s.prevPos, s.pos, b.pos, tankTmpVec);
             const hitR = b.radius * 0.82 + 0.034;
             if (b.pos.distanceToSquared(tankTmpVec) <= hitR * hitR) {
@@ -6417,15 +6966,17 @@
       sound.playUfoExplosion();
 
       if (gameState === 'PLAYING') {
-        totalDamage += UFO_REWARD_DAMAGE;
+        const wasInRush = rushState.active;
+        const added = addDamageScore(UFO_REWARD_DAMAGE);
+        triggerSarachiRush('UFO DOWN', false);
         hudPulse = 1.0;
         hudNeedsRedraw = true;
         showHudPopup(
           'UFO DOWN!!',
-          `+${UFO_REWARD_DAMAGE.toLocaleString('ja-JP')}億円 BONUS`,
+          `+${added.toLocaleString('ja-JP')}億円 & ${wasInRush ? 'RUSH延長!!' : '★更地RUSH突入!!'}`,
           2.6,
-          '#6effc8',
-          'rgba(40, 255, 190, 0.96)',
+          '#ffe055',
+          'rgba(255, 200, 50, 0.98)',
           2
         );
       }
@@ -6536,8 +7087,17 @@
     const tmpDeltaQ = new THREE.Quaternion();
 
     function syncBlockMatrix(b) {
-      if (b.outOfBounds) {
+      if (b.outOfBounds || b.vanished) {
         tmpMat.makeScale(0, 0, 0);
+      } else if (b.crumbleTimer > 0) {
+        // Small crumble-and-vanish shrink into the table surface
+        const frac = Math.max(0, b.crumbleTimer / Math.max(0.01, b.crumbleDuration));
+        const scXZ = 0.15 + frac * 0.85;
+        const scY = Math.max(0.01, frac * frac);
+        const sinkY = (1 - frac) * b.hy * 0.65;
+        tmpPos.set(b.pos.x, b.pos.y - sinkY, b.pos.z);
+        tmpScale.set(b.w * scXZ, b.h * scY, b.d * scXZ);
+        tmpMat.compose(tmpPos, b.quat, tmpScale);
       } else if (b.redHot) {
         // Subtle swelling & vibration while red-hot right before detonation
         const heatRatio = Math.min(1, b.redHotTimer / BEAM_REDHOT_DELAY);
@@ -6560,6 +7120,7 @@
     function resetCity() {
       resetBeamRifle();
       resetChargeShot();
+      resetSarachiRush();
 
       for (let i = 0; i < buildings.length; i++) {
         buildings[i].cutCooldown = 0;
@@ -6591,6 +7152,12 @@
         b.hp = b.isTower ? TOWER_MAX_HP : 1;
         b.cracked = false;
         b.hitCooldown = 0;
+        b.detached = false;
+        b.debrisRestTime = 0;
+        b.crumbleTimer = 0;
+        b.crumbleDuration = DEBRIS_CRUMBLE_DURATION;
+        b.brokenSettleTime = 0;
+        b.vanished = false;
         syncBlockMatrix(b);
         blockMeshes[b.variant].setColorAt(b.instId, WHITE_COLOR);
       }
@@ -6601,6 +7168,12 @@
 
       towerState.collapsed = false;
       slowMoTimer = 0;
+      finisherUsesLeft = FINISHER_MAX_USES;
+      finisherCooldown = 0;
+      for (let i = 0; i < hands.length; i++) {
+        hands[i].slamTimestamp = -999;
+        hands[i].wasInSlamZone = false;
+      }
       clearHudPopup();
       updateTowerVisuals(0);
       updateRooftopProps();
@@ -6619,6 +7192,7 @@
       beamReadyPlayed = false;
       fistTrimMat.color.setHex(0xff9933);
       timeLeft = GAME_DURATION;
+      gameElapsed = 0;
       hudPulse = 0;
       resultElapsed = 0;
       hudNeedsRedraw = true;
@@ -6670,6 +7244,8 @@
     ) {
       const wasSleeping = block.sleeping;
       block.sleeping = false;
+      block.detached = true;
+      block.debrisRestTime = 0;
       block.bounced = false;
       if (fromBeam) {
         block.beamAffected = true;
@@ -6699,14 +7275,16 @@
         block.angVel.multiplyScalar(BLOCK_MAX_ANG_SPEED / Math.sqrt(angSq));
       }
 
-      // Wake all upper blocks in the same building so the stack collapses heavily
+      // Wake all upper blocks in the same building so the stack collapses heavily into detached debris
       if (cascadeUp) {
         const bldg = buildings[block.buildingIndex];
         for (let i = block.floorIndex + 1; i < bldg.blocks.length; i++) {
           const upper = bldg.blocks[i];
           const floorsAbove = i - block.floorIndex;
-          if (upper.sleeping) {
+          if (upper.sleeping && !upper.vanished && !upper.outOfBounds) {
             upper.sleeping = false;
+            upper.detached = true;
+            upper.debrisRestTime = 0;
             upper.bounced = false;
             upper.dominoDepth = dominoDepth;
             if (fromBeam || block.beamAffected) {
@@ -6736,6 +7314,145 @@
           }
         }
       }
+    }
+
+    // =========================================================================
+    // Phase 6-2: Finishing Move — Dual-Fist Simultaneous Table Slam (1 Use)
+    // Destroys ONLY cracked blocks & ground debris within ~2 cells; shakes/topples
+    // intact blocks with zero direct damage. Not consumed if 0 valid targets hit.
+    // =========================================================================
+    function tryTriggerFinisherSlam(origin) {
+      if (gameState !== 'PLAYING' || finisherUsesLeft <= 0 || finisherCooldown > 0) return false;
+
+      const slamY = TABLE_Y + 0.025;
+      let validTargetCount = 0;
+
+      // 1. Pre-scan valid targets: cracked blocks OR detached ground debris within ~2 cells
+      for (let i = 0; i < blocks.length; i++) {
+        const b = blocks[i];
+        if (b.outOfBounds || b.vanished || b.crumbleTimer > 0) continue;
+        const dx = b.pos.x - origin.x;
+        const dz = b.pos.z - origin.z;
+        const reach = FINISHER_SHOCKWAVE_RADIUS + b.radius * 0.55;
+        if (dx * dx + dz * dz > reach * reach) continue;
+
+        const isCrackedTarget = b.cracked && !b.broken;
+        const isDebrisTarget = isGroundDebris(b);
+        if (isCrackedTarget || isDebrisTarget) {
+          validTargetCount++;
+        }
+      }
+
+      // Misfire: do NOT consume the 1-per-play charge if no valid target was caught
+      if (validTargetCount === 0) {
+        finisherCooldown = FINISHER_COOLDOWN;
+        return false;
+      }
+
+      // Valid hit: consume the 1-per-play Finishing Move
+      finisherUsesLeft = Math.max(0, finisherUsesLeft - 1);
+      finisherCooldown = FINISHER_COOLDOWN;
+      hudNeedsRedraw = true;
+
+      let destroyedCount = 0;
+      for (let i = 0; i < blocks.length; i++) {
+        const b = blocks[i];
+        if (b.outOfBounds || b.vanished || b.crumbleTimer > 0) continue;
+
+        const dx = b.pos.x - origin.x;
+        const dz = b.pos.z - origin.z;
+        const reach = FINISHER_SHOCKWAVE_RADIUS + b.radius * 0.55;
+        const distSq = dx * dx + dz * dz;
+        if (distSq > reach * reach) continue;
+
+        const dist = Math.sqrt(distSq);
+        const invD = dist > 1e-4 ? 1 / dist : 1;
+        const rx = dist > 1e-4 ? dx * invD : Math.cos(i * 2.1);
+        const rz = dist > 1e-4 ? dz * invD : Math.sin(i * 2.1);
+        const falloff = Math.max(0.40, 1.0 - (dist / Math.max(0.01, reach)) * 0.52);
+
+        const isCrackedTarget = b.cracked && !b.broken;
+        const isDebrisTarget = isGroundDebris(b);
+
+        if (isCrackedTarget) {
+          // Destroy cracked block (e.g. cracked Landmark Tower floor -> can trigger Tower Collapse!)
+          b.hp = 0;
+          const impH = 1.05 * falloff;
+          wakeBlock(
+            b,
+            rx * impH, 0.34 * falloff, rz * impH,
+            rz * 3.2 + (Math.random() - 0.5) * 2.0,
+            (Math.random() - 0.5) * 2.0,
+            -rx * 3.2 + (Math.random() - 0.5) * 2.0,
+            DOMINO_MAX_DEPTH,
+            true,
+            false,
+            BLOCK_BLAST_MAX_SPEED,
+            BLOCK_BLAST_MAX_UP_VEL
+          );
+          registerBlockBroken(b, false);
+          spawnBlastBurst(b.pos, origin, 1.15);
+          destroyedCount++;
+        } else if (isDebrisTarget) {
+          // Destroy ground debris block immediately for full score + gauge
+          b.vel.set(0, 0, 0);
+          b.angVel.set(0, 0, 0);
+          b.sleeping = true;
+          b.crumbleDuration = 0.16;
+          b.crumbleTimer = 0.16;
+          registerBlockBroken(b, false);
+          spawnBlastBurst(b.pos, origin, 0.88);
+          destroyedCount++;
+        } else if (!b.broken && !b.detached && !b.isTower) {
+          // Intact normal building blocks: NO direct damage — only shake/topple with impulse into debris
+          const floorBoost = 1.0 + b.floorIndex * 0.14;
+          const impH = FINISHER_INTACT_IMPULSE_H * falloff * floorBoost;
+          wakeBlock(
+            b,
+            rx * impH + (Math.random() - 0.5) * 0.08,
+            FINISHER_INTACT_IMPULSE_Y * falloff,
+            rz * impH + (Math.random() - 0.5) * 0.08,
+            rz * FINISHER_INTACT_ANG_IMPULSE * falloff,
+            (Math.random() - 0.5) * 0.9,
+            -rx * FINISHER_INTACT_ANG_IMPULSE * falloff,
+            DOMINO_MAX_DEPTH,
+            true,
+            false,
+            BLOCK_MAX_SPEED * 0.85,
+            BLOCK_MAX_UP_VEL * 0.55
+          );
+        }
+      }
+
+      // Shockwave rings + golden flash + debris sparks + heavy slam audio + dual-hand haptics
+      finisherOriginTmp.set(origin.x, slamY, origin.z);
+      spawnShockwave(finisherOriginTmp, UP_AXIS, 0.04, FINISHER_SHOCKWAVE_RADIUS * 1.48, 0.48, 0xffd65c);
+      spawnShockwave(finisherOriginTmp, UP_AXIS, 0.03, FINISHER_SHOCKWAVE_RADIUS * 1.18, 0.36, 0xff7722);
+      spawnShockwave(finisherOriginTmp, UP_AXIS, 0.02, FINISHER_SHOCKWAVE_RADIUS * 0.86, 0.24, 0xffffff);
+
+      blastFlashLight.position.set(origin.x, TABLE_Y + 0.10, origin.z);
+      blastFlashLight.color.setHex(0xffd255);
+      blastFlashLight.visible = true;
+      blastFlashIntensity = Math.max(blastFlashIntensity, 10.5);
+
+      spawnBlastBurst(finisherOriginTmp, finisherOriginTmp, 1.55);
+      sound.playFinisherSlam();
+
+      for (let i = 0; i < hands.length; i++) {
+        if (hands[i].connected) {
+          pulseHandHaptics(hands[i], 1.0, 210, 0);
+        }
+      }
+
+      showHudPopup(
+        'FINISHER SLAM!!',
+        `残骸＆ひび ${destroyedCount} ブロック粉砕！`,
+        2.0,
+        '#ffd966',
+        'rgba(255, 165, 35, 0.96)',
+        1
+      );
+      return true;
     }
 
     // Closest point on line segment AB to point P -> written into out
@@ -6787,11 +7504,12 @@
 
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i];
-        if (b.outOfBounds) continue;
+        if (b.outOfBounds || b.vanished || b.crumbleTimer > 0) continue;
 
+        const tenacity = getBuildingTenacityMultiplier(b);
         const reqSpeed = b.isTower
           ? (b.floorIndex === 0 ? TOWER_BASE_FIST_MIN_SPEED : TOWER_FIST_MIN_SPEED)
-          : (b.floorIndex === 0 ? FIST_BASE_FLOOR_MIN_SPEED : FIST_MIN_SPEED);
+          : (b.detached ? FIST_MIN_SPEED : (b.floorIndex === 0 ? FIST_BASE_FLOOR_MIN_SPEED : FIST_MIN_SPEED) * tenacity);
 
         closestPointOnSegment(prevPos, currPos, b.pos, tmpVecA);
         const dx = b.pos.x - tmpVecA.x;
@@ -6801,23 +7519,26 @@
         const distSq = dx * dx + dy * dy + dz * dz;
 
         if (distSq <= hitR * hitR) {
-          // Sturdiness gate on sleeping blocks (especially 1F base & Landmark Tower)
-          if (b.sleeping && speed < reqSpeed) {
+          // Sturdiness gate on standing blocks (Phase 6-4 building tenacity + Landmark Tower)
+          if (b.sleeping && !b.detached && speed < reqSpeed) {
             if (b.isTower) {
               sound.playTowerClang();
               triggerHaptics(handRef, 0.28);
+            } else {
+              sound.playBounce(0.32);
+              triggerHaptics(handRef, 0.20);
             }
             continue;
           }
 
           // Phase 4: Landmark Tower 2-hit system (1st hit cracks, 2nd hit destroys)
-          if (b.isTower && b.sleeping) {
+          if (b.isTower && b.sleeping && !b.detached) {
             const towerRes = tryDamageTowerBlock(b, handRef, false);
             if (towerRes !== 'destroy') continue;
           }
 
-          // Only re-impulse already flying blocks if fist is moving noticeably faster
-          if (!b.sleeping && b.vel.lengthSq() > speed * speed * 0.55) continue;
+          // Only re-impulse already flying broken blocks if fist is moving noticeably faster
+          if (!b.sleeping && b.broken && b.vel.lengthSq() > speed * speed * 0.55) continue;
 
           const dist = Math.sqrt(distSq) || 0.001;
           const baseResist = b.isTower
@@ -6832,11 +7553,15 @@
           const angY = (Math.random() - 0.5) * 1.5;
           const angZ = -impX * 3.5 + (Math.random() - 0.5) * 1.4;
 
-          const wasSleeping = b.sleeping;
-          wakeBlock(b, impX, impY, impZ, angX, angY, angZ, 0, true, false, BLOCK_MAX_SPEED, BLOCK_MAX_UP_VEL);
+          const wasStanding = b.sleeping && !b.detached;
+          const wasUnbroken = !b.broken;
+          wakeBlock(b, impX, impY, impZ, angX, angY, angZ, 0, wasStanding, false, BLOCK_MAX_SPEED, BLOCK_MAX_UP_VEL);
+          if (wasUnbroken) {
+            registerBlockBroken(b, false);
+          }
           hitCount++;
 
-          if (wasSleeping) {
+          if (wasStanding || wasUnbroken) {
             spawnBurst(b.pos, b.vel, 0.85 + hitIntensity * 0.65);
           }
         }
@@ -6853,107 +7578,145 @@
         blockMatDirty[m] = false;
       }
 
-      // 1. Integrate active blocks, table bounce, scoring & re-sleep
+      // 1. Integrate active blocks, table bounce, crumble vanish, debris salvage & re-sleep
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i];
-        if (b.sleeping) continue;
+        if (b.vanished) continue;
 
-        // Heavier gravity + extra downward pull when descending for solid settling mass
-        const gravScale = b.vel.y < 0 ? BLOCK_SETTLE_GRAVITY_MULT : 1.0;
-        b.vel.y += GRAVITY * gravScale * dt;
-        // Stronger mid-air drag & angular damping so blocks topple heavily rather than flying wildly
-        const airDrag = Math.pow(BLOCK_AIR_DRAG, dt);
-        b.vel.x *= airDrag;
-        b.vel.z *= airDrag;
-        b.angVel.multiplyScalar(Math.pow(BLOCK_ANG_AIR_DRAG, dt));
-
-        b.pos.x += b.vel.x * dt;
-        b.pos.y += b.vel.y * dt;
-        b.pos.z += b.vel.z * dt;
-
-        // Integrate angular velocity into quaternion
-        const angSpd = b.angVel.length();
-        if (angSpd > 0.001) {
-          tmpAxis.copy(b.angVel).multiplyScalar(1 / angSpd);
-          tmpDeltaQ.setFromAxisAngle(tmpAxis, angSpd * dt);
-          b.quat.premultiply(tmpDeltaQ).normalize();
+        // Crumble-and-vanish animation (salvaged debris, finisher-shattered debris, settled broken blocks)
+        if (b.crumbleTimer > 0) {
+          b.crumbleTimer = Math.max(0, b.crumbleTimer - dt);
+          if (b.crumbleTimer <= 0) {
+            b.vanished = true;
+          }
+          syncBlockMatrix(b);
+          blockMatDirty[b.variant] = true;
+          continue;
         }
 
-        // Exact half-height of oriented box along world Y
-        const qx = b.quat.x, qy = b.quat.y, qz = b.quat.z, qw = b.quat.w;
-        const yx = 2 * (qx * qy + qw * qz);
-        const yy = 1 - 2 * (qx * qx + qz * qz);
-        const yz = 2 * (qy * qz - qw * qx);
-        const supportY = Math.abs(yx) * b.hx + Math.abs(yy) * b.hy + Math.abs(yz) * b.hz;
+        if (!b.sleeping) {
+          // Heavier gravity + extra downward pull when descending for solid settling mass
+          const gravScale = b.vel.y < 0 ? BLOCK_SETTLE_GRAVITY_MULT : 1.0;
+          b.vel.y += GRAVITY * gravScale * dt;
+          // Stronger mid-air drag & angular damping so blocks topple heavily rather than flying wildly
+          const airDrag = Math.pow(BLOCK_AIR_DRAG, dt);
+          b.vel.x *= airDrag;
+          b.vel.z *= airDrag;
+          b.angVel.multiplyScalar(Math.pow(BLOCK_ANG_AIR_DRAG, dt));
 
-        const onTable =
-          Math.abs(b.pos.x) <= TABLE_HALF + 0.015 &&
-          Math.abs(b.pos.z - TABLE_CENTER_Z) <= TABLE_HALF + 0.015;
+          b.pos.x += b.vel.x * dt;
+          b.pos.y += b.vel.y * dt;
+          b.pos.z += b.vel.z * dt;
 
-        if (onTable) {
-          const minY = TABLE_Y + supportY;
-          if (b.pos.y <= minY) {
-            b.pos.y = minY;
-            if (!b.bounced && b.vel.y < -0.22) {
-              // Heavy low-restitution thud on diorama table surface
-              const impact = Math.min(1.0, Math.abs(b.vel.y) / 1.8);
-              b.vel.y = -b.vel.y * BLOCK_BOUNCE_RESTITUTION;
-              b.vel.x *= 0.38;
-              b.vel.z *= 0.38;
-              b.angVel.multiplyScalar(0.35);
-              b.bounced = true;
-              sound.playBounce(impact);
-              if (impact > 0.25) {
-                spawnBurst(b.pos, b.vel, 0.35);
+          // Integrate angular velocity into quaternion
+          const angSpd = b.angVel.length();
+          if (angSpd > 0.001) {
+            tmpAxis.copy(b.angVel).multiplyScalar(1 / angSpd);
+            tmpDeltaQ.setFromAxisAngle(tmpAxis, angSpd * dt);
+            b.quat.premultiply(tmpDeltaQ).normalize();
+          }
+
+          // Exact half-height of oriented box along world Y
+          const qx = b.quat.x, qy = b.quat.y, qz = b.quat.z, qw = b.quat.w;
+          const yx = 2 * (qx * qy + qw * qz);
+          const yy = 1 - 2 * (qx * qx + qz * qz);
+          const yz = 2 * (qy * qz - qw * qx);
+          const supportY = Math.abs(yx) * b.hx + Math.abs(yy) * b.hy + Math.abs(yz) * b.hz;
+
+          const onTable =
+            Math.abs(b.pos.x) <= TABLE_HALF + 0.015 &&
+            Math.abs(b.pos.z - TABLE_CENTER_Z) <= TABLE_HALF + 0.015;
+
+          if (onTable) {
+            const minY = TABLE_Y + supportY;
+            if (b.pos.y <= minY) {
+              b.pos.y = minY;
+              if (!b.bounced && b.vel.y < -0.22) {
+                // Heavy low-restitution thud on diorama table surface
+                const impact = Math.min(1.0, Math.abs(b.vel.y) / 1.8);
+                b.vel.y = -b.vel.y * BLOCK_BOUNCE_RESTITUTION;
+                b.vel.x *= 0.38;
+                b.vel.z *= 0.38;
+                b.angVel.multiplyScalar(0.35);
+                b.bounced = true;
+                sound.playBounce(impact);
+                if (impact > 0.25) {
+                  spawnBurst(b.pos, b.vel, 0.35);
+                }
+              } else {
+                // Strong settling friction on table surface
+                b.vel.y = 0;
+                const groundFric = Math.pow(BLOCK_GROUND_FRICTION, dt);
+                b.vel.x *= groundFric;
+                b.vel.z *= groundFric;
+                b.angVel.multiplyScalar(Math.pow(BLOCK_GROUND_ANG_FRICTION, dt));
+                b.bounced = true;
               }
-            } else {
-              // Strong settling friction on table surface
-              b.vel.y = 0;
-              const groundFric = Math.pow(BLOCK_GROUND_FRICTION, dt);
-              b.vel.x *= groundFric;
-              b.vel.z *= groundFric;
-              b.angVel.multiplyScalar(Math.pow(BLOCK_GROUND_ANG_FRICTION, dt));
-              b.bounced = true;
             }
-          }
-        } else if (b.pos.y < -1.2) {
-          // Fell off the diorama pedestal into the abyss
-          b.outOfBounds = true;
-          b.sleeping = true;
-          b.vel.set(0, 0, 0);
-          b.angVel.set(0, 0, 0);
-        }
-
-        // Check if block has broken (moved significantly or toppled) for damage scoring
-        if (!b.broken) {
-          const movedSq = b.pos.distanceToSquared(b.initPos);
-          // yy is cos(tilt angle)
-          if (movedSq > BREAK_DIST * BREAK_DIST || yy < 0.78 || b.outOfBounds) {
-            registerBlockBroken(b, b.beamAffected);
-          }
-        }
-
-        // Re-sleep when settled on table
-        if (onTable && b.bounced && b.pos.y <= TABLE_Y + supportY + 0.004) {
-          if (b.vel.lengthSq() < SLEEP_LIN_SQ && b.angVel.lengthSq() < SLEEP_ANG_SQ) {
+          } else if (b.pos.y < -1.2) {
+            // Fell off the diorama pedestal into the abyss
+            b.outOfBounds = true;
+            b.sleeping = true;
             b.vel.set(0, 0, 0);
             b.angVel.set(0, 0, 0);
-            b.sleeping = true;
+            if (!b.broken) {
+              registerBlockBroken(b, b.beamAffected);
+            }
           }
+
+          // Re-sleep when settled on table
+          if (onTable && b.bounced && b.pos.y <= TABLE_Y + supportY + 0.004) {
+            if (b.vel.lengthSq() < SLEEP_LIN_SQ && b.angVel.lengthSq() < SLEEP_ANG_SQ) {
+              b.vel.set(0, 0, 0);
+              b.angVel.set(0, 0, 0);
+              b.sleeping = true;
+            }
+          }
+
+          syncBlockMatrix(b);
+          blockMatDirty[b.variant] = true;
         }
 
-        syncBlockMatrix(b);
-        blockMatDirty[b.variant] = true;
+        // Phase 6-1: Debris Salvage Judgment — detached ground debris resting still for 2.0s
+        // automatically counts as destroyed for 50% price and 0% gauge, then crumbles away.
+        if (gameState === 'PLAYING' && isGroundDebris(b)) {
+          const isStill = b.sleeping || (b.vel.lengthSq() < DEBRIS_REST_LIN_SQ && b.angVel.lengthSq() < DEBRIS_REST_ANG_SQ);
+          if (isStill) {
+            b.debrisRestTime += dt;
+            if (b.debrisRestTime >= DEBRIS_SALVAGE_REST_TIME) {
+              salvageDebrisBlock(b);
+              syncBlockMatrix(b);
+              blockMatDirty[b.variant] = true;
+            }
+          } else {
+            b.debrisRestTime = 0;
+          }
+        } else if (b.debrisRestTime > 0) {
+          b.debrisRestTime = 0;
+        }
+
+        // Clean up already-broken blocks shortly after they settle on the table so unbroken debris stays visually clear
+        if (b.broken && b.sleeping && !b.outOfBounds && !b.vanished && b.crumbleTimer <= 0) {
+          b.brokenSettleTime += dt;
+          if (b.brokenSettleTime >= BROKEN_SETTLE_CRUMBLE_DELAY) {
+            b.crumbleDuration = BROKEN_CRUMBLE_DURATION;
+            b.crumbleTimer = BROKEN_CRUMBLE_DURATION;
+            spawnBurst(b.pos, zeroVec, 0.28);
+            syncBlockMatrix(b);
+            blockMatDirty[b.variant] = true;
+          }
+        }
       }
 
       // 2. Domino chain collisions (flying/falling blocks hitting neighboring buildings & fuel tanks)
+      const minAnyDominoSq = Math.min(DOMINO_MIN_SPEED_SQ, TOWER_DOMINO_MIN_SPEED_SQ);
       for (let i = 0; i < blocks.length; i++) {
         const a = blocks[i];
-        if (a.sleeping || a.outOfBounds) continue;
+        if (a.sleeping || a.outOfBounds || a.vanished || a.crumbleTimer > 0) continue;
         const speedSq = a.vel.lengthSq();
 
         // Flying debris hitting intact fuel tanks triggers tank detonation
-        if (speedSq >= DOMINO_MIN_SPEED_SQ * 0.75) {
+        if (speedSq >= minAnyDominoSq * 0.75) {
           for (let ti = 0; ti < fuelTanks.length; ti++) {
             const tank = fuelTanks[ti];
             if (!tank.intact) continue;
@@ -6965,7 +7728,7 @@
         }
 
         if (a.dominoDepth >= DOMINO_MAX_DEPTH) continue;
-        if (speedSq < DOMINO_MIN_SPEED_SQ) continue;
+        if (speedSq < minAnyDominoSq) continue;
 
         const col = Math.floor((a.pos.x + CITY_SPAN * 0.5) / CELL_SIZE);
         const row = Math.floor((a.pos.z - TABLE_CENTER_Z + CITY_SPAN * 0.5) / CELL_SIZE);
@@ -6982,11 +7745,12 @@
             const targetBldg = buildings[nbIdx];
             for (let k = 0; k < targetBldg.blocks.length; k++) {
               const t = targetBldg.blocks[k];
-              if (!t.sleeping) continue;
-              // Neighbor 1F base and Landmark Tower require stronger direct impacts to topple
+              if (!t.sleeping || t.detached || t.outOfBounds || t.vanished) continue;
+              // Phase 6-4: Raised domino threshold + building structural tenacity (Tower excluded)
+              const tenacity = getBuildingTenacityMultiplier(t);
               const reqDominoSq = t.isTower
                 ? (t.floorIndex === 0 ? TOWER_DOMINO_BASE_MIN_SPEED_SQ : TOWER_DOMINO_MIN_SPEED_SQ)
-                : (t.floorIndex === 0 ? DOMINO_BASE_MIN_SPEED_SQ : DOMINO_MIN_SPEED_SQ);
+                : (t.floorIndex === 0 ? DOMINO_BASE_MIN_SPEED_SQ : DOMINO_MIN_SPEED_SQ) * tenacity * tenacity;
               if (speedSq < reqDominoSq) continue;
 
               if (
@@ -6994,7 +7758,7 @@
                 Math.abs(a.pos.y - t.pos.y) < (a.hy + t.hy) * 0.94 &&
                 Math.abs(a.pos.z - t.pos.z) < (a.hz + t.hz) * 0.94
               ) {
-                // Phase 4: Domino hit on intact Tower block counts as 1 hit (cracks on hit 1)
+                // Phase 4: Domino hit on intact Tower block counts as 1 hit (cracks on hit 1, breaks on hit 2)
                 if (t.isTower) {
                   const towerRes = tryDamageTowerBlock(t, null, false);
                   if (towerRes === 'cracked') {
@@ -7010,22 +7774,26 @@
                 const d = tmpVecB.length() || 0.001;
                 tmpVecB.multiplyScalar(1 / d);
 
-                const impX = a.vel.x * 0.32 + tmpVecB.x * 0.14;
-                const impY = Math.max(0.02, a.vel.y * 0.10 + 0.04);
-                const impZ = a.vel.z * 0.32 + tmpVecB.z * 0.14;
+                // Phase 6-4: Attenuate domino collision impulse transfer by 0.6x
+                const impX = (a.vel.x * 0.32 + tmpVecB.x * 0.14) * DOMINO_IMPULSE_TRANSMIT_MULT;
+                const impY = Math.max(0.015, (a.vel.y * 0.10 + 0.04) * DOMINO_IMPULSE_TRANSMIT_MULT);
+                const impZ = (a.vel.z * 0.32 + tmpVecB.z * 0.14) * DOMINO_IMPULSE_TRANSMIT_MULT;
 
                 wakeBlock(
                   t,
                   impX, impY, impZ,
-                  impZ * 2.8 + (Math.random() - 0.5) * 1.1,
-                  (Math.random() - 0.5) * 1.1,
-                  -impX * 2.8 + (Math.random() - 0.5) * 1.1,
+                  (impZ * 2.8 + (Math.random() - 0.5) * 1.1) * DOMINO_IMPULSE_TRANSMIT_MULT,
+                  (Math.random() - 0.5) * 1.1 * DOMINO_IMPULSE_TRANSMIT_MULT,
+                  (-impX * 2.8 + (Math.random() - 0.5) * 1.1) * DOMINO_IMPULSE_TRANSMIT_MULT,
                   a.dominoDepth + 1,
                   true,
                   a.beamAffected,
                   BLOCK_MAX_SPEED * 0.82,
                   BLOCK_MAX_UP_VEL * 0.65
                 );
+                if (t.isTower) {
+                  registerBlockBroken(t, a.beamAffected);
+                }
 
                 // Heavy momentum transfer damping on incoming block
                 a.vel.multiplyScalar(0.35);
@@ -7215,7 +7983,7 @@
 
         for (let k = 0; k < bldg.blocks.length; k++) {
           const b = bldg.blocks[k];
-          if (b.outOfBounds || b.beamExploded) continue;
+          if (b.outOfBounds || b.vanished || b.crumbleTimer > 0 || b.beamExploded) continue;
           closestPointOnSegment(rifleOriginTmp, rifleEndTmp, b.pos, rifleClosestTmp);
           const hitR = b.isTower ? Math.max(RIFLE_HIT_RADIUS, b.hx * 0.92) : RIFLE_HIT_RADIUS;
           if (b.pos.distanceToSquared(rifleClosestTmp) <= hitR * hitR) {
@@ -7336,8 +8104,10 @@
             const tiltRate = 0.85;
             for (let k = highestFloor + 1; k < bldg.blocks.length; k++) {
               const u = bldg.blocks[k];
-              if (!u.sleeping || u.broken || u.outOfBounds) continue;
+              if (!u.sleeping || u.broken || u.outOfBounds || u.vanished) continue;
               u.sleeping = false;
+              u.detached = true;
+              u.debrisRestTime = 0;
               u.bounced = false;
               u.dominoDepth = DOMINO_MAX_DEPTH;
               u.beamAffected = true;
@@ -7445,7 +8215,7 @@
         }
 
         if (b.redHot) {
-          if (b.outOfBounds) {
+          if (b.outOfBounds || b.vanished) {
             b.redHot = false;
             continue;
           }
@@ -7533,7 +8303,7 @@
 
       for (let i = 0; i < blocks.length; i++) {
         const b = blocks[i];
-        if (b.outOfBounds) continue;
+        if (b.outOfBounds || b.vanished || b.crumbleTimer > 0) continue;
         // Phase 5: Final detonation must still catch sleeping blocks (especially cracked Tower blocks) even if corridor grazed them
         if (b.chargeBlasted && !(isFinal && b.sleeping)) continue;
 
@@ -7543,6 +8313,15 @@
         const dz = b.pos.z - chargeBlastCenter.z;
         const distSq = dx * dx + dy * dy + dz * dz;
         if (distSq > rSq) continue;
+
+        // Phase 6-4: Apply building tenacity against outer edge of Charge Shot blasts (Tower excluded)
+        if (!b.isTower && b.sleeping && !b.detached) {
+          const dist = Math.sqrt(distSq);
+          const falloff = Math.max(0.35, 1.0 - (dist / Math.max(0.01, radius)) * 0.48);
+          const baseForce = isFinal ? CHARGE_FINAL_FORCE : CHARGE_CORRIDOR_FORCE;
+          const tenacity = getBuildingTenacityMultiplier(b);
+          if (baseForce * falloff < BLAST_BREAK_MIN_FORCE * tenacity) continue;
+        }
 
         b.chargeBlasted = true;
 
@@ -7916,7 +8695,7 @@
       for (let i = 0; i < buildings.length; i++) {
         const bldg = buildings[i];
         const top = bldg.topBlock;
-        if (bldg.isTower || top.broken || top.outOfBounds) {
+        if (bldg.isTower || top.broken || top.detached || top.outOfBounds || top.vanished) {
           tmpMat.makeScale(0, 0, 0);
         } else {
           // Local rooftop offset transformed by topBlock orientation
@@ -8284,6 +9063,19 @@
       if (e.key === 'r' || e.key === 'R') {
         sound.unlock();
         resetToTitle(null);
+      } else if (e.code === 'Space' && !renderer.xr.isPresenting && gameState === 'PLAYING') {
+        e.preventDefault();
+        sound.unlock();
+        // Desktop preview shortcut for Phase 6-2 Dual-Fist Finisher Slam
+        ndc.set(0, 0);
+        raycaster.setFromCamera(ndc, camera);
+        const slamTarget = new THREE.Vector3(0, TABLE_Y, TABLE_CENTER_Z);
+        if (raycaster.ray.intersectPlane(punchPlane, slamTarget)) {
+          slamTarget.x = Math.max(-TABLE_HALF, Math.min(TABLE_HALF, slamTarget.x));
+          slamTarget.z = Math.max(TABLE_CENTER_Z - TABLE_HALF, Math.min(TABLE_CENTER_Z + TABLE_HALF, slamTarget.z));
+          slamTarget.y = TABLE_Y;
+        }
+        tryTriggerFinisherSlam(slamTarget);
       }
     });
 
@@ -8368,6 +9160,63 @@
     });
 
     // =========================================================================
+    // Phase 6-2: VR Dual-Fist Simultaneous Table Slam Detector
+    // =========================================================================
+    const dualSlamMidpoint = new THREE.Vector3();
+
+    function updateDualFistSlamDetection(nowSec) {
+      if (gameState !== 'PLAYING' || finisherUsesLeft <= 0 || finisherCooldown > 0) return;
+
+      for (let i = 0; i < hands.length; i++) {
+        const h = hands[i];
+        if (!h.connected || !h.hasPrev) {
+          h.wasInSlamZone = false;
+          continue;
+        }
+
+        const overTable =
+          Math.abs(h.currPos.x) <= TABLE_HALF + FINISHER_TABLE_XZ_MARGIN &&
+          Math.abs(h.currPos.z - TABLE_CENTER_Z) <= TABLE_HALF + FINISHER_TABLE_XZ_MARGIN;
+        const nearTableY =
+          h.currPos.y >= FINISHER_TABLE_Y_MIN &&
+          h.currPos.y <= FINISHER_TABLE_Y_MAX;
+        const inZone = overTable && nearTableY;
+
+        if (inZone) {
+          const speed = h.vel.length();
+          if (
+            speed >= FINISHER_MIN_SPEED &&
+            h.vel.y <= FINISHER_MIN_DOWN_VEL &&
+            (!h.wasInSlamZone || (nowSec - h.slamTimestamp) > 0.22)
+          ) {
+            h.slamTimestamp = nowSec;
+            h.slamPos.copy(h.currPos);
+          }
+        }
+        h.wasInSlamZone = inZone;
+      }
+
+      const h0 = hands[0];
+      const h1 = hands[1];
+      if (!h0.connected || !h1.connected) return;
+
+      const age0 = nowSec - h0.slamTimestamp;
+      const age1 = nowSec - h1.slamTimestamp;
+      if (
+        age0 >= 0 && age0 <= FINISHER_SYNC_WINDOW &&
+        age1 >= 0 && age1 <= FINISHER_SYNC_WINDOW &&
+        Math.abs(h0.slamTimestamp - h1.slamTimestamp) <= FINISHER_SYNC_WINDOW
+      ) {
+        dualSlamMidpoint.addVectors(h0.slamPos, h1.slamPos).multiplyScalar(0.5);
+        dualSlamMidpoint.y = TABLE_Y;
+        h0.slamTimestamp = -999;
+        h1.slamTimestamp = -999;
+        return tryTriggerFinisherSlam(dualSlamMidpoint);
+      }
+      return false;
+    }
+
+    // =========================================================================
     // Main Animation Loop (72fps WebXR / 60fps+ Desktop)
     // =========================================================================
     let lastTime = performance.now();
@@ -8394,6 +9243,10 @@
         hudPopup.timer = Math.max(0, hudPopup.timer - rawDt);
         if (hudPopup.timer === 0) hudPopup.priority = 0;
         hudNeedsRedraw = true;
+      }
+
+      if (finisherCooldown > 0) {
+        finisherCooldown = Math.max(0, finisherCooldown - rawDt);
       }
 
       // Update WebXR controller velocities, grip long-press reset, and fist destruction
@@ -8445,12 +9298,23 @@
           if (h.hasPrev) {
             tmpVecA.subVectors(h.currPos, h.prevPos).multiplyScalar(1 / rawDt);
             h.vel.lerp(tmpVecA, 0.65);
-            if (gameState === 'PLAYING') {
+          } else {
+            h.vel.set(0, 0, 0);
+          }
+        }
+
+        // Phase 6-2: Check simultaneous dual-fist table slam before normal fist sweeps
+        const finisherFiredThisFrame = (gameState === 'PLAYING') && updateDualFistSlamDetection(nowSec);
+
+        for (let i = 0; i < hands.length; i++) {
+          const h = hands[i];
+          if (!h.connected) continue;
+          if (h.hasPrev) {
+            if (gameState === 'PLAYING' && !finisherFiredThisFrame) {
               applyFistCollisions(h.prevPos, h.currPos, h.vel, h);
             }
           } else {
             h.hasPrev = true;
-            h.vel.set(0, 0, 0);
           }
           h.prevPos.copy(h.currPos);
         }
@@ -8486,12 +9350,16 @@
 
       // Game timer progression
       if (gameState === 'PLAYING') {
+        gameElapsed += simDt;
         timeLeft = Math.max(0, timeLeft - simDt);
         if (timeLeft <= 0) {
           timeLeft = 0;
           gameState = 'RESULT';
           resultElapsed = 0;
           slowMoTimer = 0;
+          rushState.active = false;
+          rushState.timeLeft = 0;
+          recentBreakTimes.length = 0;
           clearHudPopup();
           resetBeamRifle();
           resetChargeShot();
@@ -8510,7 +9378,8 @@
         }
       }
 
-      // Update Beam Rifle, Charge Shot, Blast Effects, Molten/Red-Hot Blocks, Physics, Tower, Props, Fuel Tanks, Helicopters, Missiles, Tanks, UFO & Ambient Elements
+      // Update Phase 6 RUSH state & golden atmosphere, Beam Rifle, Charge Shot, Blast Effects, Molten/Red-Hot Blocks, Physics, Tower, Props, Fuel Tanks, Helicopters, Missiles, Tanks, UFO & Ambient Elements
+      updateSarachiRush(simDt, rawDt);
       updateBeamRifle(simDt, nowSec);
       updateChargeShot(simDt, nowSec);
       updateChargeEffects(simDt);
