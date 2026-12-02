@@ -173,8 +173,33 @@
     const CHARGE_ORB_MAX_R = 0.056;
     const CHARGE_FLY_R = 0.058;
     const MAX_CHARGE_PARTICLES = 140;
-    const MAX_SHOCKWAVES = 18;
+    const MAX_SHOCKWAVES = 24;
     const DESKTOP_BEAM_HOLD_MS = 180;    // Hold threshold on desktop to fire normal beam vs quick-click punch
+
+    // Landmark Tower configuration (Phase 3: center cell, 2x height, sturdier, slow-mo + shockwave)
+    const TOWER_FLOORS = 8;              // 8 stacked blocks (~0.46m, ~2x normal 3-4 floor buildings)
+    const TOWER_SPIRE_HEIGHT = 0.115;    // Iconic rooftop spire + antenna mast height
+    const TOWER_FIST_MIN_SPEED = 0.85;   // Sturdier upper floors than normal (0.52)
+    const TOWER_BASE_FIST_MIN_SPEED = 1.25; // Extra sturdy 1F base foundation (vs normal 0.86)
+    const TOWER_DOMINO_MIN_SPEED_SQ = 1.15; // Harder to topple via neighbor debris (vs normal 0.52)
+    const TOWER_DOMINO_BASE_MIN_SPEED_SQ = 1.85; // Base resists neighbor domino impacts (vs normal 0.95)
+    const TOWER_BEAM_STUMP_DWELL_TIME = 0.36;    // Longer sustained beam needed on tower stump (vs normal 0.24)
+    const TOWER_SLOWMO_DURATION = 0.30;  // 0.3s real-time slow motion on collapse
+    const TOWER_SLOWMO_SCALE = 0.25;     // timeScale = 0.25 during slow motion
+    const TOWER_SHOCKWAVE_RADIUS = CELL_SIZE * 1.55; // ~0.163m (~1.5 cells, sweeps surrounding 8 buildings)
+    const TOWER_FLOOR_PRICES = [180, 200, 220, 250, 280, 320, 360, 440]; // Higher per-block value (億円)
+    const TOWER_COLLAPSE_BONUS = 5000;   // +5,000億円 huge bonus on tower collapse
+
+    // Orbiting Helicopter configuration (Phase 3: fist-only swat, spin-crash, +25% gauge, 12s respawn)
+    const HELI_ORBIT_RADIUS = 0.34;      // Circular orbit radius above the diorama city
+    const HELI_ORBIT_ALTITUDE = 0.34;    // Altitude above TABLE_Y (~1.24m world Y)
+    const HELI_ORBIT_SPEED = 0.95;       // Angular speed (rad/s)
+    const HELI_HIT_RADIUS = 0.068;       // Swat collision sphere radius
+    const HELI_FIST_MIN_SPEED = 0.72;    // Minimum fist speed (m/s) required to swat down
+    const HELI_BEAM_GAUGE_BONUS = 25;    // +25% beam gauge on crash explosion
+    const HELI_RESPAWN_DELAY = 12.0;     // 12s respawn wait after crash
+    const HELI_MAX_RESPAWNS = 2;         // At most 2 respawns per 45s session
+    const HELI_CRASH_MAX_TIME = 1.8;     // Failsafe detonation timeout if knocked off table edge
 
     // =========================================================================
     // Scene, Camera, Renderer
@@ -528,6 +553,128 @@
       return tex;
     }
 
+    function createTowerWallTextures() {
+      const w = 256;
+      const h = 256;
+      const colorCanvas = document.createElement('canvas');
+      colorCanvas.width = w;
+      colorCanvas.height = h;
+      const cCtx = colorCanvas.getContext('2d');
+
+      const emisCanvas = document.createElement('canvas');
+      emisCanvas.width = w;
+      emisCanvas.height = h;
+      const eCtx = emisCanvas.getContext('2d');
+
+      // Sleek midnight-steel curtain wall distinct from normal dark gray buildings
+      const bgGrad = cCtx.createLinearGradient(0, 0, w, 0);
+      bgGrad.addColorStop(0.0, '#1c2a42');
+      bgGrad.addColorStop(0.5, '#2b3e5e');
+      bgGrad.addColorStop(1.0, '#1c2a42');
+      cCtx.fillStyle = bgGrad;
+      cCtx.fillRect(0, 0, w, h);
+
+      eCtx.fillStyle = '#000000';
+      eCtx.fillRect(0, 0, w, h);
+
+      // Horizontal structural steel ribs & glowing gold/cyan architectural bands
+      const rows = 8;
+      const cols = 8;
+      const rowH = h / rows;
+      const colW = w / cols;
+
+      for (let r = 0; r < rows; r++) {
+        const y = r * rowH;
+        cCtx.fillStyle = '#141d2e';
+        cCtx.fillRect(0, y, w, 4);
+
+        const isAccentFloor = (r === 0 || r === 4);
+        for (let c = 0; c < cols; c++) {
+          const wx = Math.round(c * colW + 4);
+          const wy = Math.round(y + 6);
+          const ww = Math.round(colW - 8);
+          const wh = Math.round(rowH - 10);
+
+          if (isAccentFloor) {
+            // Iconic bright gold/cyan landmark illumination band
+            const bandCol = r === 0 ? '#ffe08a' : '#8ceeff';
+            cCtx.fillStyle = bandCol;
+            cCtx.fillRect(wx, wy, ww, wh);
+            eCtx.fillStyle = bandCol;
+            eCtx.fillRect(wx, wy, ww, wh);
+          } else if ((r + c * 3) % 5 !== 0) {
+            const winCol = (r + c) % 3 === 0 ? '#a8e6ff' : '#fff0c2';
+            cCtx.fillStyle = winCol;
+            cCtx.fillRect(wx, wy, ww, wh);
+            eCtx.fillStyle = winCol;
+            eCtx.fillRect(wx, wy, ww, wh);
+          } else {
+            cCtx.fillStyle = '#121c2e';
+            cCtx.fillRect(wx, wy, ww, wh);
+          }
+        }
+      }
+
+      // Bright vertical corner accent trim strips
+      cCtx.fillStyle = '#6ec8ff';
+      cCtx.fillRect(0, 0, 5, h);
+      cCtx.fillRect(w - 5, 0, 5, h);
+      eCtx.fillStyle = '#3d9eff';
+      eCtx.fillRect(0, 0, 4, h);
+      eCtx.fillRect(w - 4, 0, 4, h);
+
+      const map = new THREE.CanvasTexture(colorCanvas);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.anisotropy = 4;
+
+      const emissiveMap = new THREE.CanvasTexture(emisCanvas);
+      emissiveMap.colorSpace = THREE.SRGBColorSpace;
+      emissiveMap.anisotropy = 4;
+
+      return { map, emissiveMap };
+    }
+
+    function createSearchlightConeTexture() {
+      const w = 64;
+      const h = 128;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0.0, 'rgba(255, 250, 225, 0.85)');
+      grad.addColorStop(0.35, 'rgba(225, 240, 255, 0.36)');
+      grad.addColorStop(0.8, 'rgba(195, 225, 255, 0.12)');
+      grad.addColorStop(1.0, 'rgba(195, 225, 255, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createSearchlightSpotTexture() {
+      const size = 128;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+
+      const grad = ctx.createRadialGradient(size * 0.5, size * 0.5, 2, size * 0.5, size * 0.5, size * 0.5);
+      grad.addColorStop(0.0, 'rgba(255, 252, 232, 0.88)');
+      grad.addColorStop(0.45, 'rgba(235, 245, 255, 0.42)');
+      grad.addColorStop(0.8, 'rgba(190, 225, 255, 0.12)');
+      grad.addColorStop(1.0, 'rgba(190, 225, 255, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
     // =========================================================================
     // Diorama Pedestal
     // =========================================================================
@@ -580,6 +727,7 @@
         this.lastBeamExpTime = 0;
         this.lastBeamCutTime = 0;
         this.lastChargeBlastTime = 0;
+        this.lastTowerClangTime = 0;
         this.beamNodes = null;
         this.chargeNodes = null;
       }
@@ -1205,15 +1353,201 @@
           osc.stop(now + idx * 0.045 + 0.16);
         });
       }
+
+      playTowerClang() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        if (now - this.lastTowerClangTime < 0.14) return;
+        this.lastTowerClangTime = now;
+
+        // Heavy reinforced steel/concrete thud
+        const osc = this.ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(195 + Math.random() * 25, now);
+        osc.frequency.exponentialRampToValueAtTime(62, now + 0.14);
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.28, now + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        osc.connect(gain);
+        gain.connect(this.master);
+        osc.start(now);
+        osc.stop(now + 0.18);
+      }
+
+      playTowerCollapse() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+
+        // 1. Massive seismic sub-bass drop (slow-mo impact weight)
+        const sub = this.ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(92, now);
+        sub.frequency.exponentialRampToValueAtTime(18, now + 1.05);
+        const subGain = this.ctx.createGain();
+        subGain.gain.setValueAtTime(0.001, now);
+        subGain.gain.linearRampToValueAtTime(0.85, now + 0.015);
+        subGain.gain.exponentialRampToValueAtTime(0.001, now + 1.10);
+        sub.connect(subGain);
+        subGain.connect(this.master);
+        sub.start(now);
+        sub.stop(now + 1.15);
+
+        // 2. Deep metallic girder groan + shockwave sweep
+        const metal = this.ctx.createOscillator();
+        metal.type = 'sawtooth';
+        metal.frequency.setValueAtTime(220, now);
+        metal.frequency.exponentialRampToValueAtTime(42, now + 0.72);
+        const mFilter = this.ctx.createBiquadFilter();
+        mFilter.type = 'bandpass';
+        mFilter.frequency.setValueAtTime(640, now);
+        mFilter.frequency.exponentialRampToValueAtTime(140, now + 0.72);
+        mFilter.Q.value = 2.0;
+        const mGain = this.ctx.createGain();
+        mGain.gain.setValueAtTime(0.001, now);
+        mGain.gain.linearRampToValueAtTime(0.32, now + 0.02);
+        mGain.gain.exponentialRampToValueAtTime(0.001, now + 0.76);
+        metal.connect(mFilter);
+        mFilter.connect(mGain);
+        mGain.connect(this.master);
+        metal.start(now);
+        metal.stop(now + 0.80);
+
+        // 3. Roaring shockwave blast noise
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const nFilter = this.ctx.createBiquadFilter();
+        nFilter.type = 'lowpass';
+        nFilter.frequency.setValueAtTime(1600, now);
+        nFilter.frequency.exponentialRampToValueAtTime(120, now + 0.95);
+        nFilter.Q.value = 0.85;
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.68, now + 0.012);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+        noise.connect(nFilter);
+        nFilter.connect(nGain);
+        nGain.connect(this.master);
+        noise.start(now, 0, 1.05);
+
+        // 4. Golden landmark bonus fanfare arpeggio
+        [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+          const t0 = now + 0.12 + idx * 0.065;
+          const osc = this.ctx.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, t0);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.linearRampToValueAtTime(0.16, t0 + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.34);
+          osc.connect(g);
+          g.connect(this.master);
+          osc.start(t0);
+          osc.stop(t0 + 0.36);
+        });
+      }
+
+      playHeliHit() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+
+        // Sharp metallic swat crunch
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1850, now);
+        filter.frequency.exponentialRampToValueAtTime(420, now + 0.16);
+        filter.Q.value = 1.6;
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.38, now + 0.006);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        noise.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(this.master);
+        noise.start(now, Math.random() * 0.3, 0.2);
+
+        // Spinning-down turbine whine
+        const whine = this.ctx.createOscillator();
+        whine.type = 'sawtooth';
+        whine.frequency.setValueAtTime(620, now);
+        whine.frequency.exponentialRampToValueAtTime(145, now + 0.55);
+        const wFilter = this.ctx.createBiquadFilter();
+        wFilter.type = 'lowpass';
+        wFilter.frequency.setValueAtTime(1400, now);
+        wFilter.frequency.exponentialRampToValueAtTime(320, now + 0.55);
+        const wGain = this.ctx.createGain();
+        wGain.gain.setValueAtTime(0.001, now);
+        wGain.gain.linearRampToValueAtTime(0.18, now + 0.015);
+        wGain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+        whine.connect(wFilter);
+        wFilter.connect(wGain);
+        wGain.connect(this.master);
+        whine.start(now);
+        whine.stop(now + 0.60);
+      }
+
+      playHeliExplosion() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+
+        // Crisp fiery mid-bass detonation
+        const sub = this.ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(135, now);
+        sub.frequency.exponentialRampToValueAtTime(28, now + 0.38);
+        const subGain = this.ctx.createGain();
+        subGain.gain.setValueAtTime(0.001, now);
+        subGain.gain.linearRampToValueAtTime(0.58, now + 0.008);
+        subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+        sub.connect(subGain);
+        subGain.connect(this.master);
+        sub.start(now);
+        sub.stop(now + 0.45);
+
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const nFilter = this.ctx.createBiquadFilter();
+        nFilter.type = 'bandpass';
+        nFilter.frequency.setValueAtTime(1300, now);
+        nFilter.frequency.exponentialRampToValueAtTime(190, now + 0.38);
+        nFilter.Q.value = 0.75;
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.50, now + 0.008);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.40);
+        noise.connect(nFilter);
+        nFilter.connect(nGain);
+        nGain.connect(this.master);
+        noise.start(now, Math.random() * 0.3, 0.44);
+
+        // +25% beam gauge bonus chime
+        [660, 990].forEach((freq, idx) => {
+          const t0 = now + 0.05 + idx * 0.055;
+          const osc = this.ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t0);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.linearRampToValueAtTime(0.15, t0 + 0.01);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+          osc.connect(g);
+          g.connect(this.master);
+          osc.start(t0);
+          osc.stop(t0 + 0.24);
+        });
+      }
     }
 
     const sound = new SoundEngine();
 
     // =========================================================================
-    // City Generation: 63 Buildings (8x8 minus center), Lights, Cars
+    // City Generation: 63 Normal Buildings + 1 Center Landmark Tower, Lights, Cars
     // =========================================================================
     const wallVariantA = createBuildingWallTextures(101);
     const wallVariantB = createBuildingWallTextures(207);
+    const towerWallVariant = createTowerWallTextures();
     const roofTex = createRoofTexture();
 
     const sharedBoxGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -1292,12 +1626,21 @@
     });
     enableRedHotShader(wallMatB);
 
+    const towerWallMat = new THREE.MeshLambertMaterial({
+      map: towerWallVariant.map,
+      emissive: 0xffffff,
+      emissiveMap: towerWallVariant.emissiveMap,
+      emissiveIntensity: 1.25
+    });
+    enableRedHotShader(towerWallMat);
+
     // Multi-material arrays: [+X, -X, +Y(roof), -Y(bottom), +Z, -Z]
     const bldgMaterialsA = [wallMatA, wallMatA, roofMat, roofMat, wallMatA, wallMatA];
     const bldgMaterialsB = [wallMatB, wallMatB, roofMat, roofMat, wallMatB, wallMatB];
+    const bldgMaterialsTower = [towerWallMat, towerWallMat, roofMat, roofMat, towerWallMat, towerWallMat];
 
     const blocks = [];
-    const buildings = []; // Array of { col, row, blocks: Block[], topBlock }
+    const buildings = []; // Array of { col, row, blocks: Block[], topBlock, isTower }
     const gridToBuilding = Array.from({ length: GRID_SIZE }, () => new Int16Array(GRID_SIZE).fill(-1));
 
     // Deterministic city RNG
@@ -1307,7 +1650,7 @@
       return citySeed / 4294967296;
     }
 
-    const variantCounts = [0, 0];
+    const variantCounts = [0, 0, 0];
 
     for (let row = 0; row < GRID_SIZE; row++) {
       for (let col = 0; col < GRID_SIZE; col++) {
@@ -1382,6 +1725,7 @@
             beamTouchedThisFrame: false,
             beamAffected: false,
             chargeBlasted: false,
+            isTower: false,
             price
           };
           blocks.push(block);
@@ -1396,16 +1740,89 @@
           blocks: bldgBlocks,
           topBlock: bldgBlocks[bldgBlocks.length - 1],
           lightPhase: cityRand() * Math.PI * 2,
-          cutCooldown: 0
+          cutCooldown: 0,
+          isTower: false
         });
       }
     }
 
-    // Create 2 InstancedMeshes for all building blocks (4 draw calls total!)
+    // Generate Center Landmark Tower at (EMPTY_COL, EMPTY_ROW) — ~2x height, stepped iconic silhouette
+    const TOWER_FLOOR_WIDTHS = [0.078, 0.076, 0.068, 0.066, 0.062, 0.056, 0.052, 0.048];
+    const TOWER_FLOOR_HEIGHTS = [0.062, 0.060, 0.058, 0.058, 0.056, 0.056, 0.056, 0.054];
+    const towerBuildingIndex = buildings.length;
+    gridToBuilding[EMPTY_COL][EMPTY_ROW] = towerBuildingIndex;
+    const towerCx = (EMPTY_COL - (GRID_SIZE - 1) * 0.5) * CELL_SIZE;
+    const towerCz = TABLE_CENTER_Z + (EMPTY_ROW - (GRID_SIZE - 1) * 0.5) * CELL_SIZE;
+    const towerBlocks = [];
+    {
+      let currentY = TABLE_Y;
+      for (let f = 0; f < TOWER_FLOORS; f++) {
+        const w = TOWER_FLOOR_WIDTHS[f];
+        const d = TOWER_FLOOR_WIDTHS[f];
+        const h = TOWER_FLOOR_HEIGHTS[f];
+        const instId = variantCounts[2]++;
+        const initY = currentY + h * 0.5;
+        currentY += h;
+
+        const block = {
+          id: blocks.length,
+          variant: 2,
+          instId,
+          buildingIndex: towerBuildingIndex,
+          floorIndex: f,
+          w, h, d,
+          hx: w * 0.5,
+          hy: h * 0.5,
+          hz: d * 0.5,
+          radius: Math.hypot(w, h, d) * 0.5,
+          initPos: new THREE.Vector3(towerCx, initY, towerCz),
+          pos: new THREE.Vector3(towerCx, initY, towerCz),
+          vel: new THREE.Vector3(),
+          quat: new THREE.Quaternion(),
+          angVel: new THREE.Vector3(),
+          sleeping: true,
+          broken: false,
+          bounced: false,
+          dominoDepth: 0,
+          outOfBounds: false,
+          redHot: false,
+          redHotTimer: 0,
+          beamExploded: false,
+          charCool: 0,
+          redHotDir: new THREE.Vector3(),
+          cutGlow: 0,
+          cutFace: 0,
+          cutImmuneTimer: 0,
+          beamStayTime: 0,
+          beamTouchedThisFrame: false,
+          beamAffected: false,
+          chargeBlasted: false,
+          isTower: true,
+          price: TOWER_FLOOR_PRICES[f]
+        };
+        blocks.push(block);
+        towerBlocks.push(block);
+      }
+      buildings.push({
+        col: EMPTY_COL,
+        row: EMPTY_ROW,
+        cx: towerCx,
+        cz: towerCz,
+        blocks: towerBlocks,
+        topBlock: towerBlocks[towerBlocks.length - 1],
+        lightPhase: 0,
+        cutCooldown: 0,
+        isTower: true
+      });
+    }
+    const towerBuilding = buildings[towerBuildingIndex];
+
+    // Create 3 InstancedMeshes for all building blocks (2 normal variants + 1 landmark tower)
     const WHITE_COLOR = new THREE.Color(1, 1, 1);
     const blockMeshes = [
       new THREE.InstancedMesh(sharedBoxGeo, bldgMaterialsA, variantCounts[0]),
-      new THREE.InstancedMesh(sharedBoxGeo, bldgMaterialsB, variantCounts[1])
+      new THREE.InstancedMesh(sharedBoxGeo, bldgMaterialsB, variantCounts[1]),
+      new THREE.InstancedMesh(sharedBoxGeo, bldgMaterialsTower, variantCounts[2])
     ];
     blockMeshes.forEach((m, idx) => {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1419,6 +1836,81 @@
       m.frustumCulled = false;
       scene.add(m);
     });
+
+    // Landmark Tower Rooftop Spire / Antenna + Enhanced Aviation Obstruction Beacon
+    const towerSpireGroup = new THREE.Group();
+    const towerTopHy = towerBuilding.topBlock.hy;
+
+    const towerCrownCollar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.052, 0.008, 0.052),
+      new THREE.MeshBasicMaterial({ color: 0xffd56b })
+    );
+    towerCrownCollar.position.set(0, towerTopHy + 0.004, 0);
+    towerSpireGroup.add(towerCrownCollar);
+
+    const towerSpireBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0045, 0.019, 0.052, 8),
+      new THREE.MeshLambertMaterial({ color: 0x9db8dc, emissive: 0x1b2d48 })
+    );
+    towerSpireBase.position.set(0, towerTopHy + 0.008 + 0.026, 0);
+    towerSpireGroup.add(towerSpireBase);
+
+    const towerAntennaMast = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0018, 0.0036, 0.062, 6),
+      new THREE.MeshLambertMaterial({ color: 0xdceaff, emissive: 0x263d58 })
+    );
+    towerAntennaMast.position.set(0, towerTopHy + 0.060 + 0.031, 0);
+    towerSpireGroup.add(towerAntennaMast);
+
+    const towerBeaconMat = new THREE.MeshBasicMaterial({ color: 0xff2218 });
+    const towerBeaconMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.0085, 1), towerBeaconMat);
+    towerBeaconMesh.position.set(0, towerTopHy + TOWER_SPIRE_HEIGHT + 0.005, 0);
+    towerSpireGroup.add(towerBeaconMesh);
+
+    const towerBeaconHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xff2612,
+      transparent: true,
+      opacity: 0.58,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const towerBeaconHaloMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.022, 1), towerBeaconHaloMat);
+    towerBeaconHaloMesh.position.copy(towerBeaconMesh.position);
+    towerSpireGroup.add(towerBeaconHaloMesh);
+
+    scene.add(towerSpireGroup);
+
+    const towerState = {
+      collapsed: false
+    };
+    const towerShockOrigin = new THREE.Vector3();
+    const towerMidOrigin = new THREE.Vector3();
+
+    function updateTowerVisuals(nowSec) {
+      const top = towerBuilding.topBlock;
+      if (top.outOfBounds) {
+        towerSpireGroup.visible = false;
+        return;
+      }
+      towerSpireGroup.visible = true;
+      towerSpireGroup.position.copy(top.pos);
+      towerSpireGroup.quaternion.copy(top.quat);
+
+      if (towerState.collapsed || top.broken) {
+        towerBeaconMesh.visible = false;
+        towerBeaconHaloMesh.visible = false;
+      } else {
+        towerBeaconMesh.visible = true;
+        towerBeaconHaloMesh.visible = true;
+        const pulse = 0.5 + 0.5 * Math.sin(nowSec * 5.2);
+        const strongOn = pulse > 0.28;
+        const bScale = strongOn ? (1.05 + pulse * 0.45) : 0.45;
+        towerBeaconMesh.scale.setScalar(bScale);
+        const hScale = strongOn ? (0.95 + pulse * 0.85) : 0.35;
+        towerBeaconHaloMesh.scale.setScalar(hScale);
+        towerBeaconHaloMat.opacity = strongOn ? (0.42 + pulse * 0.38) : 0.14;
+      }
+    }
 
     // Aviation obstruction lights (1 InstancedMesh = 1 draw call for all 63 buildings)
     const lightGeo = new THREE.BoxGeometry(0.0075, 0.0075, 0.0075);
@@ -1682,8 +2174,39 @@
     let resultElapsed = 0;
     let resetHoldProgress = 0; // 0..1 VR grip long-press progress
     let resetFlashTimer = 0;   // Brief confirmation flash after reset
+    let slowMoTimer = 0;       // Real-time countdown for Landmark Tower collapse slow-motion
     let hudNeedsRedraw = true;
     let lastHudDrawTime = -1;
+
+    // HUD event popup banner (Landmark Collapse bonus / Helicopter Down gauge bonus)
+    const hudPopup = {
+      title: '',
+      subText: '',
+      timer: 0,
+      duration: 1,
+      color: '#ffe26a',
+      glowColor: 'rgba(255, 165, 35, 0.95)',
+      priority: 0
+    };
+
+    function showHudPopup(title, subText, duration, color, glowColor, priority = 1) {
+      if (hudPopup.timer > 0 && priority < hudPopup.priority) return;
+      hudPopup.title = title;
+      hudPopup.subText = subText;
+      hudPopup.duration = Math.max(0.2, duration);
+      hudPopup.timer = hudPopup.duration;
+      hudPopup.color = color;
+      hudPopup.glowColor = glowColor;
+      hudPopup.priority = priority;
+      hudNeedsRedraw = true;
+    }
+
+    function clearHudPopup() {
+      hudPopup.timer = 0;
+      hudPopup.priority = 0;
+      hudPopup.title = '';
+      hudPopup.subText = '';
+    }
 
     // Beam state (populated in Giant God Warrior Beam section below)
     const beam = {
@@ -2005,6 +2528,43 @@
           ctx.font = '700 32px "Hiragino Kaku Gothic ProN", sans-serif';
           ctx.fillText('トリガーで再挑戦', W * 0.5, 434);
         }
+      }
+
+      // Event popup overlay banner (Landmark Tower Collapse Bonus / Helicopter Down)
+      if (gameState === 'PLAYING' && hudPopup.timer > 0) {
+        const elapsed = hudPopup.duration - hudPopup.timer;
+        const popIn = Math.min(1, elapsed / 0.16);
+        const popScale = 0.72 + (1 - Math.pow(1 - popIn, 3)) * 0.34 - Math.max(0, popIn - 0.7) * 0.2;
+        const fadeOut = Math.min(1, hudPopup.timer / 0.42);
+        const alpha = Math.min(1, popIn * 2.2) * fadeOut;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(W * 0.5, 198);
+        ctx.scale(popScale, popScale);
+
+        const boxW = 680;
+        const boxH = 148;
+        drawRoundRect(ctx, -boxW * 0.5, -boxH * 0.5, boxW, boxH, 22);
+        ctx.fillStyle = 'rgba(10, 14, 28, 0.92)';
+        ctx.fill();
+        ctx.lineWidth = 4.5;
+        ctx.strokeStyle = hudPopup.color;
+        ctx.shadowColor = hudPopup.glowColor;
+        ctx.shadowBlur = 26;
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = hudPopup.color;
+        ctx.font = '900 44px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText(hudPopup.title, 0, -24);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowBlur = 18;
+        ctx.font = '900 46px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+        ctx.fillText(hudPopup.subText, 0, 34);
+        ctx.restore();
       }
 
       // Always-visible corner guide: VR grip long-press reset + progress indicator
@@ -2668,6 +3228,114 @@
       clearChargeEffects();
     }
 
+    function triggerTowerCollapse(fromBeam = false) {
+      if (towerState.collapsed) return;
+      towerState.collapsed = true;
+
+      // 0.3s real-time slow motion (timeScale = 0.25)
+      slowMoTimer = TOWER_SLOWMO_DURATION;
+
+      // Huge landmark collapse bonus + HUD popup
+      totalDamage += TOWER_COLLAPSE_BONUS;
+      hudPulse = 1.0;
+      hudNeedsRedraw = true;
+      showHudPopup(
+        'LANDMARK COLLAPSE!!',
+        `+${TOWER_COLLAPSE_BONUS.toLocaleString('ja-JP')}億円 BONUS`,
+        2.8,
+        '#ffe26a',
+        'rgba(255, 165, 35, 0.96)',
+        2
+      );
+
+      // Ensure all upper tower blocks topple outward together
+      const tcx = towerBuilding.cx;
+      const tcz = towerBuilding.cz;
+      for (let k = 0; k < towerBuilding.blocks.length; k++) {
+        const tb = towerBuilding.blocks[k];
+        if (tb.sleeping && !tb.outOfBounds) {
+          const angle = Math.random() * Math.PI * 2;
+          const outSpd = 0.35 + k * 0.08;
+          wakeBlock(
+            tb,
+            Math.cos(angle) * outSpd,
+            0.25 + k * 0.05,
+            Math.sin(angle) * outSpd,
+            (Math.random() - 0.5) * 4.5,
+            (Math.random() - 0.5) * 3.0,
+            (Math.random() - 0.5) * 4.5,
+            DOMINO_MAX_DEPTH,
+            false,
+            fromBeam
+          );
+        }
+      }
+
+      // Sweep surrounding buildings within ~1.5 cells radius with radial shockwave
+      for (let bi = 0; bi < buildings.length; bi++) {
+        if (bi === towerBuildingIndex) continue;
+        const bldg = buildings[bi];
+        const dx = bldg.cx - tcx;
+        const dz = bldg.cz - tcz;
+        const dist = Math.hypot(dx, dz);
+        if (dist > TOWER_SHOCKWAVE_RADIUS) continue;
+
+        const invD = dist > 1e-4 ? 1 / dist : 1;
+        const rx = dx * invD;
+        const rz = dz * invD;
+        const falloff = 1.0 - (dist / TOWER_SHOCKWAVE_RADIUS) * 0.32;
+
+        let sweptAny = false;
+        for (let k = 0; k < bldg.blocks.length; k++) {
+          const blk = bldg.blocks[k];
+          if (blk.outOfBounds) continue;
+          const floorBoost = 1.0 + k * 0.14;
+          const impH = (1.35 + Math.random() * 0.45) * falloff * floorBoost;
+          const impX = rx * impH + (Math.random() - 0.5) * 0.25;
+          const impY = (0.48 + k * 0.12 + Math.random() * 0.22) * falloff;
+          const impZ = rz * impH + (Math.random() - 0.5) * 0.25;
+          wakeBlock(
+            blk,
+            impX, impY, impZ,
+            rz * (3.2 + k * 0.4) + (Math.random() - 0.5) * 2.2,
+            (Math.random() - 0.5) * 3.0,
+            -rx * (3.2 + k * 0.4) + (Math.random() - 0.5) * 2.2,
+            DOMINO_MAX_DEPTH,
+            false,
+            fromBeam,
+            3.4
+          );
+          sweptAny = true;
+        }
+        if (sweptAny && bldg.blocks.length > 0) {
+          spawnBurst(bldg.blocks[0].pos, bldg.blocks[0].vel, 1.05);
+        }
+      }
+
+      // Layered shockwave rings + golden flash + massive debris bursts (reusing existing pools)
+      towerShockOrigin.set(tcx, TABLE_Y + 0.04, tcz);
+      towerMidOrigin.set(tcx, TABLE_Y + 0.16, tcz);
+
+      spawnShockwave(towerShockOrigin, UP_AXIS, 0.04, TOWER_SHOCKWAVE_RADIUS * 1.75, 0.52, 0xffd866);
+      spawnShockwave(towerMidOrigin, UP_AXIS, 0.03, TOWER_SHOCKWAVE_RADIUS * 1.48, 0.44, 0xff8833);
+      spawnShockwave(towerShockOrigin, UP_AXIS, 0.025, TOWER_SHOCKWAVE_RADIUS * 1.18, 0.30, 0xffffff);
+
+      blastFlashLight.position.set(tcx, TABLE_Y + 0.14, tcz);
+      blastFlashLight.color.setHex(0xffcc55);
+      blastFlashLight.visible = true;
+      blastFlashIntensity = Math.max(blastFlashIntensity, 11.5);
+
+      spawnBlastBurst(towerShockOrigin, towerShockOrigin, 2.0);
+      spawnBlastBurst(towerMidOrigin, towerShockOrigin, 1.4);
+
+      sound.playTowerCollapse();
+      for (let i = 0; i < hands.length; i++) {
+        if (hands[i].connected) {
+          pulseHandHaptics(hands[i], 1.0, 220, 0);
+        }
+      }
+    }
+
     function registerBlockBroken(b, fromBeam = false) {
       if (b.broken) return;
       b.broken = true;
@@ -2682,6 +3350,395 @@
         if (prevGauge < 100 && beamGauge >= 100 && !beamReadyPlayed) {
           beamReadyPlayed = true;
           sound.playBeamReady();
+        }
+      }
+
+      // Landmark Tower collapse triggers the moment its 1F base block is destroyed
+      if (b.isTower && b.floorIndex === 0 && !towerState.collapsed && gameState === 'PLAYING') {
+        triggerTowerCollapse(fromBeam);
+      }
+    }
+
+    // =========================================================================
+    // Orbiting Helicopter with Searchlight (Fist-Only Swat -> Spin-Crash -> +25% Gauge)
+    // =========================================================================
+    const searchConeTex = createSearchlightConeTexture();
+    const searchSpotTex = createSearchlightSpotTexture();
+
+    const heliGroup = new THREE.Group();
+    const heliBodyMat = new THREE.MeshLambertMaterial({ color: 0x334455, emissive: 0x0c141d });
+    const heliCanopyMat = new THREE.MeshLambertMaterial({ color: 0x76d8ff, emissive: 0x1c5c7a });
+    const heliDarkMat = new THREE.MeshLambertMaterial({ color: 0x1a2028 });
+    const heliBladeMat = new THREE.MeshBasicMaterial({ color: 0xcbd8eb, transparent: true, opacity: 0.78 });
+    const heliLensMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc });
+    const heliStrobeMat = new THREE.MeshBasicMaterial({ color: 0xff2b1a });
+
+    const heliBody = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.018, 0.044), heliBodyMat);
+    const heliCanopy = new THREE.Mesh(new THREE.BoxGeometry(0.020, 0.013, 0.020), heliCanopyMat);
+    heliCanopy.position.set(0, 0.002, -0.018);
+    heliCanopy.rotation.x = 0.22;
+
+    const heliTailBoom = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.006, 0.044), heliBodyMat);
+    heliTailBoom.position.set(0, 0.003, 0.036);
+
+    const heliTailFin = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.019, 0.012), heliBodyMat);
+    heliTailFin.position.set(0, 0.007, 0.056);
+
+    const heliSkidL = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.003, 0.042), heliDarkMat);
+    heliSkidL.position.set(-0.011, -0.013, -0.002);
+    const heliSkidR = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.003, 0.042), heliDarkMat);
+    heliSkidR.position.set(0.011, -0.013, -0.002);
+
+    const heliLens = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.006, 0.008), heliLensMat);
+    heliLens.position.set(0, -0.010, -0.018);
+
+    const heliStrobeMesh = new THREE.Mesh(new THREE.BoxGeometry(0.0055, 0.0055, 0.0055), heliStrobeMat);
+    heliStrobeMesh.position.set(0, -0.006, 0.036);
+
+    const heliMainRotor = new THREE.Group();
+    heliMainRotor.position.set(0, 0.014, -0.002);
+    const heliRotorHub = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.004, 0.009, 6), heliDarkMat);
+    heliRotorHub.position.set(0, -0.003, 0);
+    const heliBladeA = new THREE.Mesh(new THREE.BoxGeometry(0.090, 0.0018, 0.0055), heliBladeMat);
+    const heliBladeB = new THREE.Mesh(new THREE.BoxGeometry(0.0055, 0.0018, 0.090), heliBladeMat);
+    heliMainRotor.add(heliRotorHub, heliBladeA, heliBladeB);
+
+    const heliTailRotor = new THREE.Mesh(new THREE.BoxGeometry(0.0018, 0.019, 0.0036), heliBladeMat);
+    heliTailRotor.position.set(0.005, 0.007, 0.056);
+
+    heliGroup.add(
+      heliBody, heliCanopy, heliTailBoom, heliTailFin,
+      heliSkidL, heliSkidR, heliLens, heliStrobeMesh,
+      heliMainRotor, heliTailRotor
+    );
+    scene.add(heliGroup);
+
+    // Searchlight volumetric cone (origin at top tip, extends downward along -Y)
+    const heliConeGeo = new THREE.CylinderGeometry(0.006, 0.092, 1.0, 16, 1, true);
+    heliConeGeo.translate(0, -0.5, 0);
+    const heliConeMat = new THREE.MeshBasicMaterial({
+      map: searchConeTex,
+      color: 0xfff8dc,
+      transparent: true,
+      opacity: 0.28,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const heliSearchCone = new THREE.Mesh(heliConeGeo, heliConeMat);
+    heliSearchCone.frustumCulled = false;
+    scene.add(heliSearchCone);
+
+    // Searchlight ground light circle on diorama surface
+    const heliGroundSpotGeo = new THREE.CircleGeometry(0.115, 24);
+    const heliGroundSpotMat = new THREE.MeshBasicMaterial({
+      map: searchSpotTex,
+      color: 0xfff5d4,
+      transparent: true,
+      opacity: 0.62,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const heliGroundSpot = new THREE.Mesh(heliGroundSpotGeo, heliGroundSpotMat);
+    heliGroundSpot.rotation.x = -Math.PI * 0.5;
+    heliGroundSpot.position.set(0, TABLE_Y + 0.004, TABLE_CENTER_Z);
+    scene.add(heliGroundSpot);
+
+    // Single real SpotLight (no shadow map for Quest 3S 72fps performance)
+    const heliSpotLight = new THREE.SpotLight(0xfff4d6, 2.4, 1.35, Math.PI * 0.16, 0.65, 1.3);
+    heliSpotLight.castShadow = false;
+    const heliSpotTarget = new THREE.Object3D();
+    scene.add(heliSpotTarget);
+    heliSpotLight.target = heliSpotTarget;
+    scene.add(heliSpotLight);
+
+    const NEG_Y = new THREE.Vector3(0, -1, 0);
+    const heliTmpVec = new THREE.Vector3();
+    const heliBeamOrigin = new THREE.Vector3();
+    const heliBeamTarget = new THREE.Vector3();
+    const heliBeamDir = new THREE.Vector3();
+    const heliOrbitEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+    const heli = {
+      state: 'FLYING', // 'FLYING' | 'CRASHING' | 'RESPAWNING' | 'GONE'
+      angle: -0.55,
+      pos: new THREE.Vector3(),
+      vel: new THREE.Vector3(),
+      quat: new THREE.Quaternion(),
+      angVel: new THREE.Vector3(),
+      rotorAngle: 0,
+      entryProgress: 1,
+      crashTimer: 0,
+      smokeAcc: 0,
+      respawnTimer: 0,
+      respawnCount: 0
+    };
+
+    function setHelicopterSearchlightVisible(visible) {
+      heliSearchCone.visible = visible;
+      heliGroundSpot.visible = visible;
+      heliSpotLight.visible = visible;
+    }
+
+    function updateHelicopterSearchlight(origin, target, intensityScale = 1.0) {
+      heliBeamDir.subVectors(target, origin);
+      const len = heliBeamDir.length();
+      if (len < 0.02) {
+        setHelicopterSearchlightVisible(false);
+        return;
+      }
+      heliBeamDir.multiplyScalar(1 / len);
+
+      heliSearchCone.visible = true;
+      heliSearchCone.position.copy(origin);
+      heliSearchCone.quaternion.setFromUnitVectors(NEG_Y, heliBeamDir);
+      heliSearchCone.scale.set(1, len, 1);
+      heliConeMat.opacity = 0.28 * intensityScale;
+
+      const overTable =
+        Math.abs(target.x) <= TABLE_HALF + 0.04 &&
+        Math.abs(target.z - TABLE_CENTER_Z) <= TABLE_HALF + 0.04;
+      heliGroundSpot.visible = overTable && intensityScale > 0.05;
+      if (heliGroundSpot.visible) {
+        heliGroundSpot.position.set(target.x, TABLE_Y + 0.004, target.z);
+        heliGroundSpotMat.opacity = 0.62 * intensityScale;
+      }
+
+      heliSpotLight.visible = intensityScale > 0.05;
+      heliSpotLight.position.copy(origin);
+      heliSpotTarget.position.copy(target);
+      heliSpotTarget.updateMatrixWorld();
+      heliSpotLight.intensity = 2.4 * intensityScale;
+    }
+
+    function syncHelicopterOrbitPose(nowSec) {
+      const entryEase = 1 - Math.pow(1 - Math.min(1, heli.entryProgress), 2.2);
+      const r = HELI_ORBIT_RADIUS + (1 - entryEase) * 0.42;
+      const alt = HELI_ORBIT_ALTITUDE + (1 - entryEase) * 0.22 + Math.sin(nowSec * 2.1) * 0.022;
+      const cx = Math.cos(heli.angle) * r;
+      const cz = TABLE_CENTER_Z + Math.sin(heli.angle) * r;
+      const cy = TABLE_Y + alt;
+
+      heli.pos.set(cx, cy, cz);
+
+      // Tangent direction along increasing angle (counter-clockwise from top -> dx = -sin, dz = cos)
+      const tx = -Math.sin(heli.angle);
+      const tz = Math.cos(heli.angle);
+      const yaw = Math.atan2(-tx, -tz); // -Z is helicopter nose forward
+      heliOrbitEuler.set(-0.12, yaw, 0.24); // slight forward pitch & inward banking roll
+      heli.quat.setFromEuler(heliOrbitEuler);
+
+      heliGroup.position.copy(heli.pos);
+      heliGroup.quaternion.copy(heli.quat);
+
+      // Sweeping searchlight aimed slightly inward & ahead on the city streets
+      heliBeamOrigin.set(0, -0.012, -0.016).applyQuaternion(heli.quat).add(heli.pos);
+      const sweepOffset = Math.sin(nowSec * 1.45) * 0.14;
+      const targetR = Math.max(0.06, HELI_ORBIT_RADIUS * 0.56 + sweepOffset);
+      const leadAngle = heli.angle + 0.24;
+      heliBeamTarget.set(
+        Math.cos(leadAngle) * targetR,
+        TABLE_Y,
+        TABLE_CENTER_Z + Math.sin(leadAngle) * targetR
+      );
+      updateHelicopterSearchlight(heliBeamOrigin, heliBeamTarget, entryEase);
+    }
+
+    function resetHelicopter() {
+      heli.state = 'FLYING';
+      heli.angle = -0.55;
+      heli.vel.set(0, 0, 0);
+      heli.angVel.set(0, 0, 0);
+      heli.rotorAngle = 0;
+      heli.entryProgress = 1;
+      heli.crashTimer = 0;
+      heli.smokeAcc = 0;
+      heli.respawnTimer = 0;
+      heli.respawnCount = 0;
+      heliGroup.visible = true;
+      syncHelicopterOrbitPose(0);
+    }
+
+    function checkHelicopterFistHit(prevPos, currPos, vel, speed, handRef) {
+      if (gameState !== 'PLAYING' || heli.state !== 'FLYING' || speed < HELI_FIST_MIN_SPEED) return;
+
+      closestPointOnSegment(prevPos, currPos, heli.pos, heliTmpVec);
+      const dx = heli.pos.x - heliTmpVec.x;
+      const dy = heli.pos.y - heliTmpVec.y;
+      const dz = heli.pos.z - heliTmpVec.z;
+      const hitR = FIST_RADIUS + HELI_HIT_RADIUS;
+      if (dx * dx + dy * dy + dz * dz > hitR * hitR) return;
+
+      // Swatted! Begin chaotic spinning crash
+      heli.state = 'CRASHING';
+      heli.crashTimer = 0;
+      heli.smokeAcc = 0;
+
+      let vx = vel.x * 0.45 + (Math.random() - 0.5) * 0.25;
+      let vz = vel.z * 0.45 + (Math.random() - 0.5) * 0.25;
+      const hSpd = Math.hypot(vx, vz);
+      if (hSpd > 1.25) {
+        vx *= 1.25 / hSpd;
+        vz *= 1.25 / hSpd;
+      }
+      const vy = Math.max(0.18, Math.min(0.62, vel.y * 0.30 + 0.34));
+      heli.vel.set(vx, vy, vz);
+
+      const spinSign = Math.random() < 0.5 ? 1 : -1;
+      heli.angVel.set(
+        (Math.random() - 0.5) * 6.5,
+        spinSign * (17.5 + Math.random() * 5.5),
+        (Math.random() - 0.5) * 6.5
+      );
+
+      spawnBurst(heli.pos, heli.vel, 1.05);
+      sound.playHeliHit();
+      if (handRef) {
+        pulseHandHaptics(handRef, 0.92, 110, 0);
+      }
+    }
+
+    function explodeHelicopter() {
+      // Existing particle pools + shockwave + flash + sound
+      spawnBlastBurst(heli.pos, heli.pos, 1.25);
+      spawnShockwave(heli.pos, UP_AXIS, 0.02, 0.21, 0.30, 0xffaa44);
+
+      blastFlashLight.position.copy(heli.pos);
+      blastFlashLight.color.setHex(0xffbe66);
+      blastFlashLight.visible = true;
+      blastFlashIntensity = Math.max(blastFlashIntensity, 7.2);
+
+      sound.playHeliExplosion();
+
+      // Grant +25% Beam Gauge during active gameplay
+      if (gameState === 'PLAYING' && chargeShot.state !== 'CHARGING') {
+        const prevGauge = beamGauge;
+        beamGauge = Math.min(100, beamGauge + HELI_BEAM_GAUGE_BONUS);
+        if (prevGauge < 100 && beamGauge >= 100 && !beamReadyPlayed) {
+          beamReadyPlayed = true;
+          sound.playBeamReady();
+        }
+        hudPulse = Math.max(hudPulse, 0.85);
+        hudNeedsRedraw = true;
+        showHudPopup(
+          'HELI DOWN!!',
+          `BEAM GAUGE +${HELI_BEAM_GAUGE_BONUS}%`,
+          1.9,
+          '#88f2ff',
+          'rgba(60, 210, 255, 0.92)',
+          1
+        );
+      }
+
+      heliGroup.visible = false;
+      setHelicopterSearchlightVisible(false);
+
+      if (heli.respawnCount < HELI_MAX_RESPAWNS) {
+        heli.state = 'RESPAWNING';
+        heli.respawnTimer = HELI_RESPAWN_DELAY;
+      } else {
+        heli.state = 'GONE';
+      }
+    }
+
+    function updateHelicopter(dt, nowSec) {
+      if (heli.state === 'GONE') return;
+
+      if (heli.state === 'RESPAWNING') {
+        if (gameState === 'PLAYING') {
+          heli.respawnTimer -= dt;
+          if (heli.respawnTimer <= 0) {
+            heli.respawnCount++;
+            heli.state = 'FLYING';
+            heli.entryProgress = 0;
+            heli.angle = Math.random() * Math.PI * 2;
+            heliGroup.visible = true;
+            syncHelicopterOrbitPose(nowSec);
+          }
+        }
+        return;
+      }
+
+      // Spin rotors & blink strobe
+      heli.rotorAngle += dt * (heli.state === 'CRASHING' ? 18.0 : 34.0);
+      heliMainRotor.rotation.y = heli.rotorAngle;
+      heliTailRotor.rotation.x = heli.rotorAngle * 1.35;
+      heliStrobeMesh.visible = Math.sin(nowSec * 14.0) > 0.25;
+
+      if (heli.state === 'FLYING') {
+        if (heli.entryProgress < 1) {
+          heli.entryProgress = Math.min(1, heli.entryProgress + dt * 0.85);
+        }
+        heli.angle = (heli.angle + HELI_ORBIT_SPEED * dt) % (Math.PI * 2);
+        syncHelicopterOrbitPose(nowSec);
+      } else if (heli.state === 'CRASHING') {
+        heli.crashTimer += dt;
+        heli.vel.y += GRAVITY * 1.15 * dt;
+        heli.pos.addScaledVector(heli.vel, dt);
+
+        const angSpd = heli.angVel.length();
+        if (angSpd > 0.001) {
+          tmpAxis.copy(heli.angVel).multiplyScalar(1 / angSpd);
+          tmpDeltaQ.setFromAxisAngle(tmpAxis, angSpd * dt);
+          heli.quat.premultiply(tmpDeltaQ).normalize();
+        }
+
+        heliGroup.position.copy(heli.pos);
+        heliGroup.quaternion.copy(heli.quat);
+
+        // Flickering wildly-spinning searchlight during crash descent
+        if (Math.sin(nowSec * 48.0) > -0.2) {
+          heliBeamOrigin.set(0, -0.012, -0.016).applyQuaternion(heli.quat).add(heli.pos);
+          heliBeamDir.set(0, -0.85, -0.52).applyQuaternion(heli.quat).normalize();
+          if (heliBeamDir.y < -0.1) {
+            const tGround = (TABLE_Y - heliBeamOrigin.y) / heliBeamDir.y;
+            if (tGround > 0.04 && tGround < 1.2) {
+              heliBeamTarget.copy(heliBeamOrigin).addScaledVector(heliBeamDir, tGround);
+              updateHelicopterSearchlight(heliBeamOrigin, heliBeamTarget, 0.55);
+            } else {
+              setHelicopterSearchlightVisible(false);
+            }
+          } else {
+            setHelicopterSearchlightVisible(false);
+          }
+        } else {
+          setHelicopterSearchlightVisible(false);
+        }
+
+        // Trailing sparks & dark debris cubes while spinning down
+        heli.smokeAcc += dt * 36;
+        while (heli.smokeAcc >= 1) {
+          heli.smokeAcc -= 1;
+          const sp = sparkPool[sparkCursor];
+          sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
+          sp.active = true;
+          sp.pos.set(
+            heli.pos.x + (Math.random() - 0.5) * 0.025,
+            heli.pos.y + (Math.random() - 0.5) * 0.025,
+            heli.pos.z + (Math.random() - 0.5) * 0.025
+          );
+          sp.vel.set(
+            (Math.random() - 0.5) * 0.7,
+            0.25 + Math.random() * 0.55,
+            (Math.random() - 0.5) * 0.7
+          );
+          sp.size = 0.006 + Math.random() * 0.006;
+          sp.maxLife = 0.18 + Math.random() * 0.18;
+          sp.life = sp.maxLife;
+        }
+
+        const overTable =
+          Math.abs(heli.pos.x) <= TABLE_HALF + 0.06 &&
+          Math.abs(heli.pos.z - TABLE_CENTER_Z) <= TABLE_HALF + 0.06;
+        const hitGround = overTable
+          ? (heli.pos.y <= TABLE_Y + 0.022)
+          : (heli.pos.y <= TABLE_Y - 0.18);
+
+        if (hitGround || heli.crashTimer >= HELI_CRASH_MAX_TIME) {
+          if (overTable && heli.pos.y < TABLE_Y + 0.022) {
+            heli.pos.y = TABLE_Y + 0.022;
+          }
+          explodeHelicopter();
         }
       }
     }
@@ -2755,10 +3812,16 @@
         syncBlockMatrix(b);
         blockMeshes[b.variant].setColorAt(b.instId, WHITE_COLOR);
       }
-      blockMeshes[0].instanceMatrix.needsUpdate = true;
-      blockMeshes[1].instanceMatrix.needsUpdate = true;
-      if (blockMeshes[0].instanceColor) blockMeshes[0].instanceColor.needsUpdate = true;
-      if (blockMeshes[1].instanceColor) blockMeshes[1].instanceColor.needsUpdate = true;
+      for (let m = 0; m < blockMeshes.length; m++) {
+        blockMeshes[m].instanceMatrix.needsUpdate = true;
+        if (blockMeshes[m].instanceColor) blockMeshes[m].instanceColor.needsUpdate = true;
+      }
+
+      towerState.collapsed = false;
+      slowMoTimer = 0;
+      clearHudPopup();
+      updateTowerVisuals(0);
+      resetHelicopter();
 
       clearParticles();
       totalDamage = 0;
@@ -2892,8 +3955,9 @@
         const b = blocks[i];
         if (b.outOfBounds) continue;
 
-        // Ground floor (1F) foundation is extra sturdy against light grazing
-        if (b.sleeping && b.floorIndex === 0 && speed < FIST_BASE_FLOOR_MIN_SPEED) continue;
+        const reqSpeed = b.isTower
+          ? (b.floorIndex === 0 ? TOWER_BASE_FIST_MIN_SPEED : TOWER_FIST_MIN_SPEED)
+          : (b.floorIndex === 0 ? FIST_BASE_FLOOR_MIN_SPEED : FIST_MIN_SPEED);
 
         closestPointOnSegment(prevPos, currPos, b.pos, tmpVecA);
         const dx = b.pos.x - tmpVecA.x;
@@ -2903,11 +3967,22 @@
         const distSq = dx * dx + dy * dy + dz * dz;
 
         if (distSq <= hitR * hitR) {
+          // Sturdiness gate on sleeping blocks (especially 1F base & Landmark Tower)
+          if (b.sleeping && speed < reqSpeed) {
+            if (b.isTower) {
+              sound.playTowerClang();
+              triggerHaptics(handRef, 0.28);
+            }
+            continue;
+          }
+
           // Only re-impulse already flying blocks if fist is moving noticeably faster
           if (!b.sleeping && b.vel.lengthSq() > speed * speed * 0.55) continue;
 
           const dist = Math.sqrt(distSq) || 0.001;
-          const baseResist = b.floorIndex === 0 ? 0.80 : 1.0;
+          const baseResist = b.isTower
+            ? (b.floorIndex === 0 ? 0.65 : 0.82)
+            : (b.floorIndex === 0 ? 0.80 : 1.0);
           const pushScale = Math.min(1.85, 0.52 + speed * 0.50) * baseResist;
           const impX = (vel.x * 0.50 + (dx / dist) * 0.22 * pushScale) * baseResist;
           const impY = Math.max(0.12, (vel.y * 0.32 + 0.20 * pushScale) * baseResist);
@@ -2927,6 +4002,9 @@
         }
       }
 
+      // Check fist-only swat against orbiting helicopter
+      checkHelicopterFistHit(prevPos, currPos, vel, speed, handRef);
+
       if (hitCount > 0) {
         sound.playCrash(hitIntensity, false);
         triggerHaptics(handRef, hitIntensity);
@@ -2936,6 +4014,7 @@
     function updatePhysics(dt) {
       let dirtyA = false;
       let dirtyB = false;
+      let dirtyC = false;
 
       // 1. Integrate active blocks, table bounce, scoring & re-sleep
       for (let i = 0; i < blocks.length; i++) {
@@ -3025,7 +4104,8 @@
 
         syncBlockMatrix(b);
         if (b.variant === 0) dirtyA = true;
-        else dirtyB = true;
+        else if (b.variant === 1) dirtyB = true;
+        else dirtyC = true;
       }
 
       // 2. Domino chain collisions (flying/falling blocks hitting neighboring buildings)
@@ -3051,8 +4131,11 @@
             for (let k = 0; k < targetBldg.blocks.length; k++) {
               const t = targetBldg.blocks[k];
               if (!t.sleeping) continue;
-              // Neighbor 1F base requires an even stronger direct hit to topple
-              if (t.floorIndex === 0 && speedSq < DOMINO_BASE_MIN_SPEED_SQ) continue;
+              // Neighbor 1F base and Landmark Tower require stronger direct impacts to topple
+              const reqDominoSq = t.isTower
+                ? (t.floorIndex === 0 ? TOWER_DOMINO_BASE_MIN_SPEED_SQ : TOWER_DOMINO_MIN_SPEED_SQ)
+                : (t.floorIndex === 0 ? DOMINO_BASE_MIN_SPEED_SQ : DOMINO_MIN_SPEED_SQ);
+              if (speedSq < reqDominoSq) continue;
 
               if (
                 Math.abs(a.pos.x - t.pos.x) < (a.hx + t.hx) * 0.94 &&
@@ -3092,6 +4175,7 @@
 
       if (dirtyA) blockMeshes[0].instanceMatrix.needsUpdate = true;
       if (dirtyB) blockMeshes[1].instanceMatrix.needsUpdate = true;
+      if (dirtyC) blockMeshes[2].instanceMatrix.needsUpdate = true;
     }
 
     // =========================================================================
@@ -3278,8 +4362,10 @@
 
       let colDirtyA = false;
       let colDirtyB = false;
+      let colDirtyC = false;
       let matDirtyA = false;
       let matDirtyB = false;
+      let matDirtyC = false;
 
       const ox = beam.origin.x, oy = beam.origin.y, oz = beam.origin.z;
       const dxDir = beam.dir.x, dyDir = beam.dir.y, dzDir = beam.dir.z;
@@ -3413,14 +4499,16 @@
         applyCutGlowColor(lowerTop, redHotColor);
         blockMeshes[lowerTop.variant].setColorAt(lowerTop.instId, redHotColor);
         if (lowerTop.variant === 0) colDirtyA = true;
-        else colDirtyB = true;
+        else if (lowerTop.variant === 1) colDirtyB = true;
+        else colDirtyC = true;
 
         upperBottom.cutGlow = 1.0;
         upperBottom.cutFace = -1;
         applyCutGlowColor(upperBottom, redHotColor);
         blockMeshes[upperBottom.variant].setColorAt(upperBottom.instId, redHotColor);
         if (upperBottom.variant === 0) colDirtyA = true;
-        else colDirtyB = true;
+        else if (upperBottom.variant === 1) colDirtyB = true;
+        else colDirtyC = true;
 
         cutSeamOrigin.set(bldg.cx, seamY, bldg.cz);
         spawnCutSparks(cutSeamOrigin, sx, sz);
@@ -3453,7 +4541,8 @@
           if (b.sleeping && bldg.cutCooldown > 0) {
             // Remaining stump right after slicing: require sustained beam exposure before exploding
             b.beamStayTime += dt;
-            if (b.beamStayTime < BEAM_STUMP_DWELL_TIME) continue;
+            const reqDwell = b.isTower ? TOWER_BEAM_STUMP_DWELL_TIME : BEAM_STUMP_DWELL_TIME;
+            if (b.beamStayTime < reqDwell) continue;
           }
 
           b.redHot = true;
@@ -3483,21 +4572,26 @@
           spawnIgnitionSparks(b.pos, b.redHotDir);
 
           if (b.variant === 0) { colDirtyA = true; matDirtyA = true; }
-          else { colDirtyB = true; matDirtyB = true; }
+          else if (b.variant === 1) { colDirtyB = true; matDirtyB = true; }
+          else { colDirtyC = true; matDirtyC = true; }
         }
       }
 
       if (colDirtyA && blockMeshes[0].instanceColor) blockMeshes[0].instanceColor.needsUpdate = true;
       if (colDirtyB && blockMeshes[1].instanceColor) blockMeshes[1].instanceColor.needsUpdate = true;
+      if (colDirtyC && blockMeshes[2].instanceColor) blockMeshes[2].instanceColor.needsUpdate = true;
       if (matDirtyA) blockMeshes[0].instanceMatrix.needsUpdate = true;
       if (matDirtyB) blockMeshes[1].instanceMatrix.needsUpdate = true;
+      if (matDirtyC) blockMeshes[2].instanceMatrix.needsUpdate = true;
     }
 
     function updateRedHotBlocks(dt) {
       let colDirtyA = false;
       let colDirtyB = false;
+      let colDirtyC = false;
       let matDirtyA = false;
       let matDirtyB = false;
+      let matDirtyC = false;
 
       // Decay per-building slice cooldowns
       for (let bi = 0; bi < buildings.length; bi++) {
@@ -3556,7 +4650,8 @@
           }
 
           if (b.variant === 0) { colDirtyA = true; matDirtyA = true; }
-          else { colDirtyB = true; matDirtyB = true; }
+          else if (b.variant === 1) { colDirtyB = true; matDirtyB = true; }
+          else { colDirtyC = true; matDirtyC = true; }
         } else if (b.cutGlow > 0) {
           // Cool molten orange-white cut seam back to original building color over ~1.5s
           b.cutGlow = Math.max(0, b.cutGlow - dt / BEAM_CUT_GLOW_DURATION);
@@ -3569,7 +4664,8 @@
             blockMeshes[b.variant].setColorAt(b.instId, WHITE_COLOR);
           }
           if (b.variant === 0) colDirtyA = true;
-          else colDirtyB = true;
+          else if (b.variant === 1) colDirtyB = true;
+          else colDirtyC = true;
         } else if (b.charCool > 0) {
           // Cool down from glowing ember to scorched dark concrete
           b.charCool = Math.max(0, b.charCool - dt * 2.2);
@@ -3581,14 +4677,17 @@
           );
           blockMeshes[b.variant].setColorAt(b.instId, redHotColor);
           if (b.variant === 0) colDirtyA = true;
-          else colDirtyB = true;
+          else if (b.variant === 1) colDirtyB = true;
+          else colDirtyC = true;
         }
       }
 
       if (colDirtyA && blockMeshes[0].instanceColor) blockMeshes[0].instanceColor.needsUpdate = true;
       if (colDirtyB && blockMeshes[1].instanceColor) blockMeshes[1].instanceColor.needsUpdate = true;
+      if (colDirtyC && blockMeshes[2].instanceColor) blockMeshes[2].instanceColor.needsUpdate = true;
       if (matDirtyA) blockMeshes[0].instanceMatrix.needsUpdate = true;
       if (matDirtyB) blockMeshes[1].instanceMatrix.needsUpdate = true;
+      if (matDirtyC) blockMeshes[2].instanceMatrix.needsUpdate = true;
     }
 
     // =========================================================================
@@ -3602,8 +4701,10 @@
       let hitCount = 0;
       let colDirtyA = false;
       let colDirtyB = false;
+      let colDirtyC = false;
       let matDirtyA = false;
       let matDirtyB = false;
+      let matDirtyC = false;
       blastHitSum.set(0, 0, 0);
 
       for (let i = 0; i < blocks.length; i++) {
@@ -3655,7 +4756,8 @@
         blockMeshes[b.variant].setColorAt(b.instId, blastSootColor);
         syncBlockMatrix(b);
         if (b.variant === 0) { colDirtyA = true; matDirtyA = true; }
-        else { colDirtyB = true; matDirtyB = true; }
+        else if (b.variant === 1) { colDirtyB = true; matDirtyB = true; }
+        else { colDirtyC = true; matDirtyC = true; }
 
         blastHitSum.add(b.pos);
         hitCount++;
@@ -3663,8 +4765,10 @@
 
       if (colDirtyA && blockMeshes[0].instanceColor) blockMeshes[0].instanceColor.needsUpdate = true;
       if (colDirtyB && blockMeshes[1].instanceColor) blockMeshes[1].instanceColor.needsUpdate = true;
+      if (colDirtyC && blockMeshes[2].instanceColor) blockMeshes[2].instanceColor.needsUpdate = true;
       if (matDirtyA) blockMeshes[0].instanceMatrix.needsUpdate = true;
       if (matDirtyB) blockMeshes[1].instanceMatrix.needsUpdate = true;
+      if (matDirtyC) blockMeshes[2].instanceMatrix.needsUpdate = true;
 
       if (hitCount > 0) {
         blastHitSum.multiplyScalar(1 / hitCount);
@@ -3942,7 +5046,7 @@
       for (let i = 0; i < buildings.length; i++) {
         const bldg = buildings[i];
         const top = bldg.topBlock;
-        if (top.broken || top.outOfBounds) {
+        if (bldg.isTower || top.broken || top.outOfBounds) {
           tmpMat.makeScale(0, 0, 0);
         } else {
           // Local rooftop offset transformed by topBlock orientation
@@ -4077,15 +5181,27 @@
       raycaster.setFromCamera(ndc, camera);
 
       const target = new THREE.Vector3();
-      if (!raycaster.ray.intersectPlane(punchPlane, target)) return;
+      // If clicking directly on/near the orbiting helicopter in desktop preview, swipe at its altitude
+      let aimY = TABLE_Y + 0.12;
+      if (heli.state === 'FLYING') {
+        const heliDistSq = raycaster.ray.distanceSqToPoint(heli.pos);
+        if (heliDistSq <= 0.11 * 0.11) {
+          target.copy(heli.pos);
+          aimY = heli.pos.y;
+        } else if (!raycaster.ray.intersectPlane(punchPlane, target)) {
+          return;
+        }
+      } else if (!raycaster.ray.intersectPlane(punchPlane, target)) {
+        return;
+      }
 
       // Clamp target near diorama
       target.x = Math.max(-TABLE_HALF, Math.min(TABLE_HALF, target.x));
       target.z = Math.max(TABLE_CENTER_Z - TABLE_HALF, Math.min(TABLE_CENTER_Z + TABLE_HALF, target.z));
 
       const sweepDir = target.x >= 0 ? -1 : 1;
-      desktopFist.startPos.set(target.x - sweepDir * 0.24, TABLE_Y + 0.12, target.z + 0.06);
-      desktopFist.endPos.set(target.x + sweepDir * 0.24, TABLE_Y + 0.13, target.z - 0.10);
+      desktopFist.startPos.set(target.x - sweepDir * 0.24, aimY, target.z + 0.06);
+      desktopFist.endPos.set(target.x + sweepDir * 0.24, aimY + 0.01, target.z - 0.10);
       desktopFist.currPos.copy(desktopFist.startPos);
       desktopFist.prevPos.copy(desktopFist.startPos);
       desktopFist.timer = 0;
@@ -4273,13 +5389,27 @@
     let lastTime = performance.now();
 
     renderer.setAnimationLoop((nowMs) => {
-      const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastTime) * 0.001));
+      const rawDt = Math.min(0.05, Math.max(0.001, (nowMs - lastTime) * 0.001));
       lastTime = nowMs;
       const nowSec = nowMs * 0.001;
 
+      // Landmark Tower collapse slow-motion (0.3s real time at timeScale = 0.25)
+      let timeScale = 1.0;
+      if (slowMoTimer > 0) {
+        slowMoTimer = Math.max(0, slowMoTimer - rawDt);
+        timeScale = TOWER_SLOWMO_SCALE;
+      }
+      const simDt = rawDt * timeScale;
+
       if (resetFlashTimer > 0) {
-        resetFlashTimer = Math.max(0, resetFlashTimer - dt);
+        resetFlashTimer = Math.max(0, resetFlashTimer - rawDt);
         if (resetFlashTimer === 0) hudNeedsRedraw = true;
+      }
+
+      if (hudPopup.timer > 0) {
+        hudPopup.timer = Math.max(0, hudPopup.timer - rawDt);
+        if (hudPopup.timer === 0) hudPopup.priority = 0;
+        hudNeedsRedraw = true;
       }
 
       // Update WebXR controller velocities, grip long-press reset, and fist destruction
@@ -4298,7 +5428,7 @@
 
           if (gripPressed) {
             if (!h.squeezeTriggered && !resetFiredThisFrame) {
-              h.squeezeHoldTime += dt;
+              h.squeezeHoldTime += rawDt;
               const progress = Math.min(1, h.squeezeHoldTime / RESET_HOLD_DURATION);
               if (h.squeezeHoldTime >= RESET_HOLD_DURATION) {
                 h.squeezeTriggered = true;
@@ -4329,7 +5459,7 @@
 
           h.controller.getWorldPosition(h.currPos);
           if (h.hasPrev) {
-            tmpVecA.subVectors(h.currPos, h.prevPos).multiplyScalar(1 / dt);
+            tmpVecA.subVectors(h.currPos, h.prevPos).multiplyScalar(1 / rawDt);
             h.vel.lerp(tmpVecA, 0.65);
             if (gameState === 'PLAYING') {
               applyFistCollisions(h.prevPos, h.currPos, h.vel, h);
@@ -4367,11 +5497,11 @@
         }
         if (desktopFist.active) {
           // Desktop click-swipe virtual fist animation
-          desktopFist.timer += dt;
+          desktopFist.timer += rawDt;
           const t = Math.min(1, desktopFist.timer / desktopFist.duration);
           desktopFist.prevPos.copy(desktopFist.currPos);
           desktopFist.currPos.lerpVectors(desktopFist.startPos, desktopFist.endPos, t);
-          desktopFist.vel.subVectors(desktopFist.currPos, desktopFist.prevPos).multiplyScalar(1 / dt);
+          desktopFist.vel.subVectors(desktopFist.currPos, desktopFist.prevPos).multiplyScalar(1 / rawDt);
           desktopFist.mesh.position.copy(desktopFist.currPos);
           desktopFist.mesh.rotation.y = (t - 0.5) * 1.4;
 
@@ -4387,11 +5517,13 @@
 
       // Game timer progression
       if (gameState === 'PLAYING') {
-        timeLeft = Math.max(0, timeLeft - dt);
+        timeLeft = Math.max(0, timeLeft - simDt);
         if (timeLeft <= 0) {
           timeLeft = 0;
           gameState = 'RESULT';
           resultElapsed = 0;
+          slowMoTimer = 0;
+          clearHudPopup();
           stopBeam();
           resetChargeShot();
           desktopFist.active = false;
@@ -4401,25 +5533,27 @@
         }
       } else if (gameState === 'RESULT') {
         const prevUnlocked = resultElapsed >= RESULT_LOCKOUT;
-        resultElapsed += dt;
+        resultElapsed += rawDt;
         if (!prevUnlocked && resultElapsed >= RESULT_LOCKOUT) {
           hudNeedsRedraw = true;
         }
       }
 
-      // Update Normal Beam, Charge Shot, Blast Effects, Red-Hot Explosions, Physics & Ambient Elements
-      updateBeam(dt, nowSec);
-      updateChargeShot(dt, nowSec);
-      updateChargeEffects(dt);
-      updateRedHotBlocks(dt);
-      updatePhysics(dt);
-      updateParticles(dt);
+      // Update Normal Beam, Charge Shot, Blast Effects, Red-Hot Explosions, Physics, Tower, Helicopter & Ambient Elements
+      updateBeam(simDt, nowSec);
+      updateChargeShot(simDt, nowSec);
+      updateChargeEffects(simDt);
+      updateRedHotBlocks(simDt);
+      updatePhysics(simDt);
+      updateParticles(simDt);
+      updateTowerVisuals(nowSec);
       updateAviationLights(nowSec);
-      updateCars(dt);
+      updateCars(simDt);
+      updateHelicopter(simDt, nowSec);
 
       // HUD bounce animation (72fps mesh scale) & throttled canvas texture upload
       if (hudPulse > 0) {
-        hudPulse = Math.max(0, hudPulse - dt * 5.2);
+        hudPulse = Math.max(0, hudPulse - rawDt * 5.2);
         const s = 1.0 + hudPulse * 0.065;
         hudMesh.scale.set(s, s, 1);
       } else if (hudMesh.scale.x !== 1) {
