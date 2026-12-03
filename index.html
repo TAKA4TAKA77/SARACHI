@@ -785,6 +785,128 @@
     // Phase 12-3: Last-Attack Grace Period (post-45s wait for in-flight player projectiles, max +1.0s)
     const LAST_ATTACK_GRACE_MAX_DURATION = 1.0;        // Maximum extension past 45s timer while player projectiles fly (s)
 
+    // Phase 13-1: Chain Combo System (different techniques within 3.0s grow multiplier up to x1.5)
+    const CHAIN_TECH_FIST = 'FIST';
+    const CHAIN_TECH_SMG = 'SMG';
+    const CHAIN_TECH_CHARGE = 'CHARGE';
+    const CHAIN_TECH_PARRY = 'PARRY';
+    const CHAIN_TECH_BARRIER = 'BARRIER';
+    const CHAIN_TECH_SLAM = 'SLAM';
+    const CHAIN_TECH_ENEMY_DOWN = 'ENEMY_DOWN';
+    const CHAIN_TECH_LABELS = {
+      [CHAIN_TECH_FIST]: '拳破壊',
+      [CHAIN_TECH_SMG]: '連射',
+      [CHAIN_TECH_CHARGE]: '貯め撃ち',
+      [CHAIN_TECH_PARRY]: 'パリィ',
+      [CHAIN_TECH_BARRIER]: 'バリア反射',
+      [CHAIN_TECH_SLAM]: 'スラム',
+      [CHAIN_TECH_ENEMY_DOWN]: '敵撃墜'
+    };
+    const CHAIN_COMBO_WINDOW = 3.0;                    // Chain window duration (s)
+    const CHAIN_MULT_BASE = 1.0;                       // Multiplier for chain count 0..1
+    const CHAIN_TIER2_COUNT = 2;                       // Chain count threshold for x1.1
+    const CHAIN_MULT_TIER2 = 1.1;                      // Multiplier at chain count 2
+    const CHAIN_TIER3_COUNT = 3;                       // Chain count threshold for x1.25
+    const CHAIN_MULT_TIER3 = 1.25;                     // Multiplier at chain count 3
+    const CHAIN_TIER4_COUNT = 4;                       // Chain count threshold for x1.5 cap
+    const CHAIN_MULT_TIER4 = 1.5;                      // Max multiplier at chain count >= 4
+    const CHAIN_BOUNCE_DECAY = 7.0;                    // Chain HUD bounce decay speed (1/s)
+    const CHAIN_BOUNCE_SCALE = 0.34;                   // Peak scale boost on chain increment
+    const CHAIN_BOUNCE_LIFT_PX = 10;                   // Peak upward hop offset in HUD pixels
+    const FINISH_CHAIN_WINDOW = 5.0;                   // Seconds after successful slam to trigger Finish Chain on RUSH entry
+    const FINISH_CHAIN_BONUS_DAMAGE = 1000;            // +1,000億円 bonus for Finish Chain (Slam -> RUSH)
+    const FINISH_CHAIN_POPUP_DURATION = 2.4;           // HUD "フィニッシュ連携!!" popup duration (s)
+    const FINISH_CHAIN_POPUP_PRIORITY = 3;             // Highest priority so RUSH/Slam popups never mask Finish Chain
+    const FINISH_CHAIN_HUD_PULSE = 1.0;                // HUD pulse intensity on Finish Chain
+
+    // Phase 13-2: Original WebAudio Coin Sound Synthesis (2-note sparkle, semitone escalation, bundle & salvage)
+    const COIN_SEMITONES_PER_OCTAVE = 12;              // Equal-temperament semitones per octave
+    const COIN_PITCH_MAX_STEPS = 8;                    // Max semitone escalation steps during active chain window
+    const COIN_MIN_GAP = 0.055;                        // Minimum interval between normal block-break coin chimes (s)
+    const COIN_SALVAGE_MIN_GAP = 0.075;                // Minimum interval between salvage single-note coin chimes (s)
+    const COIN_BUNDLE_MIN_GAP = 0.14;                  // Minimum interval between large-damage coin bundles (s)
+    const COIN_BUNDLE_SUPPRESS_DUR = 0.18;             // Suppress single chimes briefly when large coin bundle rings (s)
+    const COIN_NOTE1_BASE_HZ = 1396.91;                // 1st coin bounce base frequency (F6)
+    const COIN_NOTE2_BASE_HZ = 2093.0;                 // 2nd coin bounce base frequency (C7, crisp fifth sparkle)
+    const COIN_NOTE2_DELAY = 0.044;                    // Delay from 1st coin bounce to 2nd bounce (s)
+    const COIN_NOTE1_ATTACK = 0.004;                   // 1st note attack time (s)
+    const COIN_NOTE1_DUR = 0.085;                      // 1st note decay duration (s)
+    const COIN_NOTE1_STOP_PAD = 0.015;                 // 1st note oscillator stop padding (s)
+    const COIN_NOTE1_GAIN = 0.082;                     // 1st note peak gain (quieter than destruction sounds)
+    const COIN_NOTE2_ATTACK = 0.004;                   // 2nd note attack time (s)
+    const COIN_NOTE2_DUR = 0.165;                      // 2nd note decay duration (s)
+    const COIN_NOTE2_STOP_PAD = 0.020;                 // 2nd note oscillator stop padding (s)
+    const COIN_NOTE2_GAIN = 0.092;                     // 2nd note peak gain (quieter than destruction sounds)
+    const COIN_SHIMMER_RATIO = 2.0;                    // High crystalline harmonic multiplier on 2nd bounce
+    const COIN_SHIMMER_GAIN = 0.032;                   // Crystalline overtone peak gain
+    const COIN_SHIMMER_DUR = 0.12;                     // Crystalline overtone decay duration (s)
+    const COIN_PITCH_GLIDE_RATIO = 1.018;              // Subtle metallic ping pitch settle ratio on attack
+    const COIN_PITCH_GLIDE_DUR = 0.018;                // Metallic ping pitch settle duration (s)
+    const COIN_BUNDLE_COUNT = 7;                       // Number of clustered short coin chimes in "ジャラッ" bundle
+    const COIN_BUNDLE_STEP_DELAY = 0.026;              // Base stagger spacing between bundle coins (s)
+    const COIN_BUNDLE_JITTER_DELAY = 0.014;            // Random timing scatter per bundle coin (s)
+    const COIN_BUNDLE_BASE_HZ = 1318.51;               // Base frequency for coin bundle cluster (E6)
+    const COIN_BUNDLE_PITCH_RATIOS = [1.0, 1.189, 1.335, 1.498, 1.682, 1.888, 2.0]; // Sparkling metallic cluster ratios
+    const COIN_BUNDLE_PITCH_RAND = 0.04;               // Random per-coin frequency shimmer in bundle
+    const COIN_BUNDLE_NOTE_ATTACK = 0.003;             // Bundle coin attack time (s)
+    const COIN_BUNDLE_NOTE_DUR = 0.115;                // Bundle coin decay duration (s)
+    const COIN_BUNDLE_NOTE_STOP_PAD = 0.018;           // Bundle coin oscillator stop padding (s)
+    const COIN_BUNDLE_NOTE_GAIN = 0.064;               // Per-coin gain inside bundle (keeps explosion dominant)
+    const COIN_BUNDLE_LOW_START_HZ = 235.0;            // Low metallic coin-pile thud start frequency (Hz)
+    const COIN_BUNDLE_LOW_END_HZ = 112.0;              // Low metallic coin-pile thud end frequency (Hz)
+    const COIN_BUNDLE_LOW_ATTACK = 0.006;              // Low metallic body attack time (s)
+    const COIN_BUNDLE_LOW_DUR = 0.22;                  // Low metallic body decay duration (s)
+    const COIN_BUNDLE_LOW_STOP_PAD = 0.025;            // Low metallic body stop padding (s)
+    const COIN_BUNDLE_LOW_GAIN = 0.11;                 // Low metallic body peak gain
+    const COIN_BUNDLE_STEP_WEIGHT = 0.5;               // Pitch-step scaling weight applied to coin bundle
+    const COIN_SALVAGE_HZ = 1480.0;                    // Soft single-note salvage coin frequency (F#6)
+    const COIN_SALVAGE_ATTACK = 0.004;                 // Salvage coin attack time (s)
+    const COIN_SALVAGE_DUR = 0.095;                    // Salvage coin decay duration (s)
+    const COIN_SALVAGE_STOP_PAD = 0.015;               // Salvage coin stop padding (s)
+    const COIN_SALVAGE_GAIN = 0.046;                   // Quiet single-note salvage coin gain
+
+    // Phase 13-3: 3-Wave System (45s split at 15s / 30s without pausing; enemy schedule preserved)
+    const WAVE_COUNT = 3;                              // Total waves across 45s match
+    const WAVE_DURATION = 15.0;                        // Duration per wave (s)
+    const WAVE_1_END_TIME = 15.0;                      // Elapsed seconds when WAVE 1 clears -> WAVE 2 starts
+    const WAVE_2_END_TIME = 30.0;                      // Elapsed seconds when WAVE 2 clears -> FINAL WAVE (WAVE 3) starts
+    const WAVE_CLEAR_BONUS_DAMAGE = 500;               // +500億円 Wave Clear bonus (difficulty score mult ONLY)
+    const WAVE_CLEAR_BONUS_GAUGE = 10;                 // +10% beam gauge on Wave Clear
+    const WAVE_CLEAR_POPUP_DURATION = 1.45;            // "WAVE CLEAR" popup display duration (s)
+    const WAVE_START_POPUP_DURATION = 1.40;            // Next wave announcement popup duration (s)
+    const WAVE_POPUP_PRIORITY = 2;                     // HUD popup priority for Wave Clear / Wave Start
+    const WAVE_HUD_PULSE = 0.85;                       // HUD pulse intensity on Wave Clear
+    const WAVE_CLEAR_NOTES_HZ = [587.33, 739.99, 880.0, 1174.66]; // D5-F#5-A5-D6 ascending wave clear chime
+    const WAVE_CLEAR_NOTE_STEP = 0.055;                // Stagger spacing between wave clear chime notes (s)
+    const WAVE_CLEAR_NOTE_ATTACK = 0.010;              // Wave clear chime attack time (s)
+    const WAVE_CLEAR_NOTE_DUR = 0.28;                  // Wave clear chime decay duration (s)
+    const WAVE_CLEAR_NOTE_STOP_PAD = 0.025;            // Wave clear chime stop padding (s)
+    const WAVE_CLEAR_NOTE_GAIN = 0.16;                 // Wave clear chime peak gain
+    const WAVE_START_NOTES_HZ = [523.25, 783.99];      // C5-G5 wave start cue
+    const WAVE_START_NOTE_STEP = 0.070;                // Stagger spacing between wave start cue notes (s)
+    const WAVE_START_NOTE_ATTACK = 0.008;              // Wave start cue attack time (s)
+    const WAVE_START_NOTE_DUR = 0.20;                  // Wave start cue decay duration (s)
+    const WAVE_START_NOTE_STOP_PAD = 0.020;            // Wave start cue stop padding (s)
+    const WAVE_START_NOTE_GAIN = 0.14;                 // Wave start cue peak gain
+
+    // Phase 13 HUD Layout Constants (1024x512 HUD canvas coordinates)
+    const HUD_CHAIN_CENTER_X = 888;
+    const HUD_CHAIN_HEADER_Y = 136;
+    const HUD_CHAIN_COUNT_Y = 194;
+    const HUD_CHAIN_SUB_Y = 248;
+    const HUD_CHAIN_BAR_W = 172;
+    const HUD_CHAIN_BAR_H = 10;
+    const HUD_CHAIN_BAR_Y = 276;
+    const HUD_CHAIN_TIME_Y = 300;
+    const HUD_CHAIN_BREAK_Y = 326;
+    const HUD_RESULT_DIFF_BADGE_W = 314;
+    const HUD_RESULT_DIFF_BADGE_CX = 241;
+    const HUD_RESULT_WAVE_BADGE_W = 282;
+    const HUD_RESULT_WAVE_BADGE_CX = 557;
+    const HUD_RESULT_BADGE_CY = 114;
+    const HUD_RESULT_BADGE_H = 38;
+    const HUD_RESULT_BADGE_RADIUS = 12;
+
     // =========================================================================
     // Scene, Camera, Renderer
     // =========================================================================
@@ -1596,12 +1718,21 @@
         this.lastTowerCrackTime = 0;
         this.lastCrumbleTime = 0;
         this.lastComboAccentTime = 0;
+        this.lastCoinTime = 0;
+        this.lastCoinSalvageTime = 0;
+        this.lastCoinBundleTime = 0;
+        this.coinSuppressUntil = 0;
         this.chargeNodes = null;
       }
 
-      getComboPitchMult(combo = 0) {
-        if (combo < COMBO_MIN_DISPLAY) return 1.0;
-        return Math.min(COMBO_PITCH_MAX_MULT, 1.0 + (combo - 1) * COMBO_PITCH_STEP);
+      // Phase 13-2: Semitone pitch multiplier for coin & unified destruction pitch escalation (0..8 steps)
+      getCoinPitchMult(step = 0) {
+        const clamped = Math.max(0, Math.min(COIN_PITCH_MAX_STEPS, step));
+        return Math.pow(2, clamped / COIN_SEMITONES_PER_OCTAVE);
+      }
+
+      getComboPitchMult(pitchStep = 0) {
+        return this.getCoinPitchMult(pitchStep);
       }
 
       unlock() {
@@ -3149,7 +3280,176 @@
         });
       }
 
-      // Phase 7-2: Pitch-escalating crisp accent layered on consecutive block destruction (capped)
+      // Phase 13-2: Original 2-note metallic sparkling coin chime on confirmed block destruction
+      playCoinChime(pitchStep = 0) {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return false;
+        const now = this.ctx.currentTime;
+        if (now < this.coinSuppressUntil) return false;
+        if (now - this.lastCoinTime < COIN_MIN_GAP) return false;
+        this.lastCoinTime = now;
+
+        const pitchMult = this.getCoinPitchMult(pitchStep);
+        const f1 = COIN_NOTE1_BASE_HZ * pitchMult;
+        const f2 = COIN_NOTE2_BASE_HZ * pitchMult;
+
+        // 1st coin bounce (crisp bright metallic ping)
+        const osc1 = this.ctx.createOscillator();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(f1 * COIN_PITCH_GLIDE_RATIO, now);
+        osc1.frequency.exponentialRampToValueAtTime(f1, now + COIN_PITCH_GLIDE_DUR);
+        const g1 = this.ctx.createGain();
+        g1.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+        g1.gain.linearRampToValueAtTime(COIN_NOTE1_GAIN, now + COIN_NOTE1_ATTACK);
+        g1.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + COIN_NOTE1_DUR);
+        osc1.connect(g1);
+        g1.connect(this.master);
+        osc1.start(now);
+        osc1.stop(now + COIN_NOTE1_DUR + COIN_NOTE1_STOP_PAD);
+
+        // 2nd coin bounce (higher sparkling ring)
+        const t2 = now + COIN_NOTE2_DELAY;
+        const osc2 = this.ctx.createOscillator();
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(f2 * COIN_PITCH_GLIDE_RATIO, t2);
+        osc2.frequency.exponentialRampToValueAtTime(f2, t2 + COIN_PITCH_GLIDE_DUR);
+        const g2 = this.ctx.createGain();
+        g2.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, t2);
+        g2.gain.linearRampToValueAtTime(COIN_NOTE2_GAIN, t2 + COIN_NOTE2_ATTACK);
+        g2.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, t2 + COIN_NOTE2_DUR);
+        osc2.connect(g2);
+        g2.connect(this.master);
+        osc2.start(t2);
+        osc2.stop(t2 + COIN_NOTE2_DUR + COIN_NOTE2_STOP_PAD);
+
+        // Subtle crystalline octave shimmer on 2nd bounce
+        const shim = this.ctx.createOscillator();
+        shim.type = 'sine';
+        shim.frequency.setValueAtTime(f2 * COIN_SHIMMER_RATIO, t2);
+        const sGain = this.ctx.createGain();
+        sGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, t2);
+        sGain.gain.linearRampToValueAtTime(COIN_SHIMMER_GAIN, t2 + COIN_NOTE2_ATTACK);
+        sGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, t2 + COIN_SHIMMER_DUR);
+        shim.connect(sGain);
+        sGain.connect(this.master);
+        shim.start(t2);
+        shim.stop(t2 + COIN_SHIMMER_DUR + COIN_NOTE2_STOP_PAD);
+        return true;
+      }
+
+      // Phase 13-2: Large-damage coin bundle ("ジャラッ": clustered short coins + warm metallic low body)
+      playCoinBundle(pitchStep = 0) {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return false;
+        const now = this.ctx.currentTime;
+        if (now - this.lastCoinBundleTime < COIN_BUNDLE_MIN_GAP) return false;
+        this.lastCoinBundleTime = now;
+        this.coinSuppressUntil = Math.max(this.coinSuppressUntil, now + COIN_BUNDLE_SUPPRESS_DUR);
+
+        const stepLift = this.getCoinPitchMult(pitchStep * COIN_BUNDLE_STEP_WEIGHT);
+
+        // Low metallic coin-pile weight layer (subtle, stays underneath explosion bass)
+        const lowOsc = this.ctx.createOscillator();
+        lowOsc.type = 'triangle';
+        lowOsc.frequency.setValueAtTime(COIN_BUNDLE_LOW_START_HZ, now);
+        lowOsc.frequency.exponentialRampToValueAtTime(COIN_BUNDLE_LOW_END_HZ, now + COIN_BUNDLE_LOW_DUR);
+        const lowGain = this.ctx.createGain();
+        lowGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+        lowGain.gain.linearRampToValueAtTime(COIN_BUNDLE_LOW_GAIN, now + COIN_BUNDLE_LOW_ATTACK);
+        lowGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + COIN_BUNDLE_LOW_DUR);
+        lowOsc.connect(lowGain);
+        lowGain.connect(this.master);
+        lowOsc.start(now);
+        lowOsc.stop(now + COIN_BUNDLE_LOW_DUR + COIN_BUNDLE_LOW_STOP_PAD);
+
+        // Staggered cluster of sparkling metallic coin hits
+        for (let i = 0; i < COIN_BUNDLE_COUNT; i++) {
+          const ratio = COIN_BUNDLE_PITCH_RATIOS[i % COIN_BUNDLE_PITCH_RATIOS.length];
+          const jitter = Math.random() * COIN_BUNDLE_JITTER_DELAY;
+          const t0 = now + i * COIN_BUNDLE_STEP_DELAY + jitter;
+          const randScale = 1.0 + (Math.random() - 0.5) * COIN_BUNDLE_PITCH_RAND;
+          const freq = COIN_BUNDLE_BASE_HZ * ratio * stepLift * randScale;
+
+          const osc = this.ctx.createOscillator();
+          osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+          osc.frequency.setValueAtTime(freq * COIN_PITCH_GLIDE_RATIO, t0);
+          osc.frequency.exponentialRampToValueAtTime(freq, t0 + COIN_PITCH_GLIDE_DUR);
+
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, t0);
+          gain.gain.linearRampToValueAtTime(COIN_BUNDLE_NOTE_GAIN, t0 + COIN_BUNDLE_NOTE_ATTACK);
+          gain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, t0 + COIN_BUNDLE_NOTE_DUR);
+
+          osc.connect(gain);
+          gain.connect(this.master);
+          osc.start(t0);
+          osc.stop(t0 + COIN_BUNDLE_NOTE_DUR + COIN_BUNDLE_NOTE_STOP_PAD);
+        }
+        return true;
+      }
+
+      // Phase 13-2: Quiet single-note coin chime on automatic debris salvage
+      playCoinSalvage() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return false;
+        const now = this.ctx.currentTime;
+        if (now < this.coinSuppressUntil) return false;
+        if (now - this.lastCoinSalvageTime < COIN_SALVAGE_MIN_GAP) return false;
+        this.lastCoinSalvageTime = now;
+
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(COIN_SALVAGE_HZ, now);
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+        gain.gain.linearRampToValueAtTime(COIN_SALVAGE_GAIN, now + COIN_SALVAGE_ATTACK);
+        gain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + COIN_SALVAGE_DUR);
+
+        osc.connect(gain);
+        gain.connect(this.master);
+        osc.start(now);
+        osc.stop(now + COIN_SALVAGE_DUR + COIN_SALVAGE_STOP_PAD);
+        return true;
+      }
+
+      // Phase 13-3: Celebratory ascending wave-clear chime (non-blocking)
+      playWaveClear() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        WAVE_CLEAR_NOTES_HZ.forEach((freq, idx) => {
+          const t0 = now + idx * WAVE_CLEAR_NOTE_STEP;
+          const osc = this.ctx.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, t0);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, t0);
+          g.gain.linearRampToValueAtTime(WAVE_CLEAR_NOTE_GAIN, t0 + WAVE_CLEAR_NOTE_ATTACK);
+          g.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, t0 + WAVE_CLEAR_NOTE_DUR);
+          osc.connect(g);
+          g.connect(this.master);
+          osc.start(t0);
+          osc.stop(t0 + WAVE_CLEAR_NOTE_DUR + WAVE_CLEAR_NOTE_STOP_PAD);
+        });
+      }
+
+      // Phase 13-3: Energetic next-wave start cue (WAVE 2)
+      playWaveStart() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        WAVE_START_NOTES_HZ.forEach((freq, idx) => {
+          const t0 = now + idx * WAVE_START_NOTE_STEP;
+          const osc = this.ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t0);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, t0);
+          g.gain.linearRampToValueAtTime(WAVE_START_NOTE_GAIN, t0 + WAVE_START_NOTE_ATTACK);
+          g.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, t0 + WAVE_START_NOTE_DUR);
+          osc.connect(g);
+          g.connect(this.master);
+          osc.start(t0);
+          osc.stop(t0 + WAVE_START_NOTE_DUR + WAVE_START_NOTE_STOP_PAD);
+        });
+      }
+
+      // Phase 7-2: Pitch-escalating crisp accent (retained for API compatibility; integrated into coin pitch system)
       playComboAccent(combo) {
         if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
         if (combo < COMBO_MIN_DISPLAY) return;
@@ -4641,6 +4941,23 @@
     // Phase 7-3: Final Phase state
     let finalPhaseActive = false;
 
+    // Phase 13-1: Chain Combo & Finish Chain state
+    let chainCount = 0;
+    let chainTimer = 0;
+    let chainLastTech = null;
+    let chainPulse = 0;
+    let coinPitchStep = 0;
+    let finisherRushWindowTimer = 0;
+
+    // Phase 13-3: 3-Wave Progression state (WAVE 1 -> WAVE 2 -> FINAL WAVE)
+    let currentWave = 1;
+    let reachedWave = 1;
+    const waveBannerQueue = {
+      active: false,
+      wave: 0,
+      delay: 0
+    };
+
     // Phase 7-4: In-memory session personal best (never persisted to storage)
     let sessionBestDamage = 0;
     let isNewSessionBest = false;
@@ -4671,10 +4988,176 @@
       { mat: towerWallMat, baseIntensity: 1.25 }
     ];
 
-    function addDamageScore(baseAmount) {
-      const rushMult = rushState.active ? RUSH_DAMAGE_MULT : 1.0;
+    // Phase 13-1: Chain Combo score multiplier (0..1 = x1.0, 2 = x1.1, 3 = x1.25, 4+ = x1.5)
+    function getChainScoreMultiplier() {
+      if (chainCount >= CHAIN_TIER4_COUNT) return CHAIN_MULT_TIER4;
+      if (chainCount >= CHAIN_TIER3_COUNT) return CHAIN_MULT_TIER3;
+      if (chainCount >= CHAIN_TIER2_COUNT) return CHAIN_MULT_TIER2;
+      return CHAIN_MULT_BASE;
+    }
+
+    function formatChainMultiplier(mult) {
+      if (mult === CHAIN_MULT_TIER3) return '×1.25';
+      return `×${mult.toFixed(1)}`;
+    }
+
+    function recordChainCombo(tech) {
+      if (gameState !== 'PLAYING' || !tech) return false;
+      if (chainTimer <= 0) {
+        chainCount = 1;
+        chainLastTech = tech;
+        chainTimer = CHAIN_COMBO_WINDOW;
+        coinPitchStep = 0;
+        chainPulse = 1.0;
+        hudNeedsRedraw = true;
+        return true;
+      }
+      if (tech !== chainLastTech) {
+        chainCount++;
+        chainLastTech = tech;
+        chainTimer = CHAIN_COMBO_WINDOW;
+        chainPulse = 1.0;
+        hudNeedsRedraw = true;
+        return true;
+      }
+      // Repeating the same technique refreshes the 3.0s window without incrementing count
+      chainTimer = CHAIN_COMBO_WINDOW;
+      hudNeedsRedraw = true;
+      return false;
+    }
+
+    function armFinishChainWindow() {
+      if (gameState !== 'PLAYING') return;
+      finisherRushWindowTimer = FINISH_CHAIN_WINDOW;
+    }
+
+    function resetChainCombo() {
+      chainCount = 0;
+      chainTimer = 0;
+      chainLastTech = null;
+      chainPulse = 0;
+      coinPitchStep = 0;
+      finisherRushWindowTimer = 0;
+    }
+
+    function updateChainCombo(simDt, rawDt) {
+      if (gameState === 'PLAYING' && chainTimer > 0) {
+        chainTimer = Math.max(0, chainTimer - simDt);
+        if (chainTimer <= 0) {
+          chainCount = 0;
+          chainLastTech = null;
+          chainPulse = 0;
+          coinPitchStep = 0;
+          hudNeedsRedraw = true;
+        }
+      }
+      if (gameState === 'PLAYING' && finisherRushWindowTimer > 0) {
+        finisherRushWindowTimer = Math.max(0, finisherRushWindowTimer - simDt);
+      }
+      if (chainPulse > 0) {
+        chainPulse = Math.max(0, chainPulse - rawDt * CHAIN_BOUNCE_DECAY);
+        hudNeedsRedraw = true;
+      }
+    }
+
+    // Phase 13-3: Wave helpers & progression (no pause; Wave Clear bonus uses difficulty score mult ONLY)
+    function getWaveLabel(wave) {
+      if (wave >= WAVE_COUNT) return 'FINAL WAVE';
+      return `WAVE ${wave}`;
+    }
+
+    function resetWaveState() {
+      currentWave = 1;
+      reachedWave = 1;
+      waveBannerQueue.active = false;
+      waveBannerQueue.wave = 0;
+      waveBannerQueue.delay = 0;
+    }
+
+    function triggerWaveTransition(clearedWave) {
+      if (gameState !== 'PLAYING') return;
+      const bonusAdded = addDamageScore(WAVE_CLEAR_BONUS_DAMAGE, false, false);
+      const gaugeAdded = addBeamGauge(WAVE_CLEAR_BONUS_GAUGE);
+      const nextWave = Math.min(WAVE_COUNT, clearedWave + 1);
+      currentWave = nextWave;
+      if (nextWave > reachedWave) {
+        reachedWave = nextWave;
+      }
+
+      sound.playWaveClear();
+      hudPulse = Math.max(hudPulse, WAVE_HUD_PULSE);
+      hudNeedsRedraw = true;
+      showHudPopup(
+        `WAVE ${clearedWave} CLEAR!!`,
+        `+${bonusAdded.toLocaleString('ja-JP')}億円 ／ ゲージ+${Math.round(gaugeAdded || WAVE_CLEAR_BONUS_GAUGE)}%`,
+        WAVE_CLEAR_POPUP_DURATION,
+        '#7ef4ff',
+        'rgba(70, 215, 255, 0.96)',
+        WAVE_POPUP_PRIORITY
+      );
+
+      waveBannerQueue.active = true;
+      waveBannerQueue.wave = nextWave;
+      waveBannerQueue.delay = WAVE_CLEAR_POPUP_DURATION;
+
+      // At 30s boundary (WAVE 2 -> WAVE 3 / FINAL WAVE), activate Final Phase escalation immediately so enemy schedule is unchanged
+      if (nextWave >= WAVE_COUNT && !finalPhaseActive) {
+        triggerFinalPhase(false);
+      }
+    }
+
+    function updateWaveProgression(rawDt) {
+      if (gameState !== 'PLAYING') return;
+      if (!lastAttackGraceActive) {
+        const matchElapsed = GAME_DURATION - timeLeft;
+        if (currentWave === 1 && matchElapsed >= WAVE_1_END_TIME && timeLeft > 0) {
+          triggerWaveTransition(1);
+        } else if (currentWave === 2 && matchElapsed >= WAVE_2_END_TIME && timeLeft > 0) {
+          triggerWaveTransition(2);
+        }
+      }
+
+      if (waveBannerQueue.active) {
+        waveBannerQueue.delay -= rawDt;
+        if (waveBannerQueue.delay <= 0) {
+          const nextW = waveBannerQueue.wave;
+          waveBannerQueue.active = false;
+          if (nextW >= WAVE_COUNT) {
+            const diff = getCurrentDifficulty();
+            const hasExtraTank = diff.finalPhaseMaxTanks > diff.maxTanks;
+            sound.playFinalPhaseWarning();
+            hudPulse = Math.max(hudPulse, 0.9);
+            hudNeedsRedraw = true;
+            showHudPopup(
+              'FINAL WAVE',
+              hasExtraTank ? '攻撃激化・戦車増援！ 残り15秒 殲滅せよ!!' : '攻撃激化！ 残り15秒 殲滅せよ!!',
+              FINAL_PHASE_POPUP_DURATION,
+              '#ff4444',
+              'rgba(255, 45, 35, 0.96)',
+              WAVE_POPUP_PRIORITY
+            );
+          } else {
+            sound.playWaveStart();
+            hudPulse = Math.max(hudPulse, WAVE_HUD_PULSE);
+            hudNeedsRedraw = true;
+            showHudPopup(
+              `WAVE ${nextW}`,
+              '中盤戦突入！ 連携を繋いで破壊せよ!!',
+              WAVE_START_POPUP_DURATION,
+              '#ffe066',
+              'rgba(255, 195, 50, 0.96)',
+              WAVE_POPUP_PRIORITY
+            );
+          }
+        }
+      }
+    }
+
+    function addDamageScore(baseAmount, applyChainMult = true, applyRushMult = true) {
+      const rushMult = (applyRushMult && rushState.active) ? RUSH_DAMAGE_MULT : 1.0;
       const diffMult = getCurrentDifficulty().scoreMult;
-      const added = Math.round(baseAmount * rushMult * diffMult);
+      const chainMult = applyChainMult ? getChainScoreMultiplier() : CHAIN_MULT_BASE;
+      const added = Math.round(baseAmount * rushMult * diffMult * chainMult);
       totalDamage += added;
       return added;
     }
@@ -4761,7 +5244,7 @@
       }
     }
 
-    // Phase 7-2: Combo counter & bounce update
+    // Phase 7-2: Combo counter & bounce update (pitch escalation integrated into Phase 13 coin system)
     function recordComboBreak() {
       if (gameState !== 'PLAYING') return;
       if (comboTimer > 0) {
@@ -4772,7 +5255,6 @@
       comboTimer = COMBO_WINDOW;
       if (comboCount >= COMBO_MIN_DISPLAY) {
         comboPulse = 1.0;
-        sound.playComboAccent(comboCount);
         hudNeedsRedraw = true;
       }
     }
@@ -4800,23 +5282,25 @@
       }
     }
 
-    // Phase 7-3: Final Phase trigger (< 15s remaining)
-    function triggerFinalPhase() {
+    // Phase 7-3 & 13-3: Final Phase / FINAL WAVE escalation (< 15s remaining)
+    function triggerFinalPhase(showBanner = true) {
       if (finalPhaseActive || gameState !== 'PLAYING') return;
       finalPhaseActive = true;
       const diff = getCurrentDifficulty();
       const hasExtraTank = diff.finalPhaseMaxTanks > diff.maxTanks;
-      sound.playFinalPhaseWarning();
-      hudPulse = Math.max(hudPulse, 0.9);
       hudNeedsRedraw = true;
-      showHudPopup(
-        'FINAL PHASE',
-        hasExtraTank ? '攻撃激化・戦車増援！ 残り15秒 殲滅せよ!!' : '攻撃激化！ 残り15秒 殲滅せよ!!',
-        FINAL_PHASE_POPUP_DURATION,
-        '#ff4444',
-        'rgba(255, 45, 35, 0.96)',
-        2
-      );
+      if (showBanner) {
+        sound.playFinalPhaseWarning();
+        hudPulse = Math.max(hudPulse, 0.9);
+        showHudPopup(
+          'FINAL WAVE',
+          hasExtraTank ? '攻撃激化・戦車増援！ 残り15秒 殲滅せよ!!' : '攻撃激化！ 残り15秒 殲滅せよ!!',
+          FINAL_PHASE_POPUP_DURATION,
+          '#ff4444',
+          'rgba(255, 45, 35, 0.96)',
+          WAVE_POPUP_PRIORITY
+        );
+      }
       for (let i = diff.maxTanks; i < diff.finalPhaseMaxTanks; i++) {
         const t = tanks[i];
         if (t && (t.state === 'WAITING' || t.state === 'RESPAWNING')) {
@@ -4926,13 +5410,32 @@
         return true;
       }
 
+      // Phase 13-1: Special Finish Chain (entering RUSH within 5.0s after successful Finisher Slam -> +1,000億円 + popup)
+      const triggeredFinishChain = finisherRushWindowTimer > 0;
+      let finishChainBonus = 0;
+      if (triggeredFinishChain) {
+        finisherRushWindowTimer = 0;
+        finishChainBonus = addDamageScore(FINISH_CHAIN_BONUS_DAMAGE);
+      }
+
       rushState.active = true;
       rushState.timeLeft = RUSH_BASE_DURATION;
       sound.playRushFanfare();
-      hudPulse = 1.0;
+      hudPulse = FINISH_CHAIN_HUD_PULSE;
       hudNeedsRedraw = true;
 
-      if (showPopup) {
+      if (triggeredFinishChain) {
+        sound.playCounterHit();
+        sound.playCoinBundle(coinPitchStep);
+        showHudPopup(
+          'フィニッシュ連携!!',
+          `スラム→RUSH突入!! +${finishChainBonus.toLocaleString('ja-JP')}億円`,
+          FINISH_CHAIN_POPUP_DURATION,
+          '#ffe866',
+          'rgba(255, 195, 35, 0.98)',
+          FINISH_CHAIN_POPUP_PRIORITY
+        );
+      } else if (showPopup) {
         showHudPopup(
           '★ 更地RUSH 突入!!',
           `${triggerLabel} ／ 被害＆ゲージ×2（${RUSH_BASE_DURATION.toFixed(0)}秒）`,
@@ -5260,16 +5763,16 @@
         ctx.lineTo(W - 46, 348);
         ctx.stroke();
 
-        // Left column: Remaining Time (red blinking in Final Phase)
+        // Left column: Phase 13-3 Wave indicator & Remaining Time (red blinking FINAL WAVE in Wave 3)
         const fpBlink = 0.5 + 0.5 * Math.sin(nowSec * FINAL_PHASE_TIMER_BLINK_SPEED);
         if (isFinalPhase) {
           ctx.fillStyle = fpBlink > 0.35 ? '#ff5555' : '#992222';
           ctx.font = '900 25px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText('FINAL PHASE', 166, 98);
+          ctx.fillText('FINAL WAVE', 166, 98);
         } else {
-          ctx.fillStyle = '#8fa8d6';
-          ctx.font = '700 28px "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText('残り時間', 166, 98);
+          ctx.fillStyle = currentWave === 2 ? '#ffe078' : '#8fd0ff';
+          ctx.font = '900 26px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText(`WAVE ${currentWave} / ${WAVE_COUNT}`, 166, 98);
         }
 
         if (isFinalPhase) {
@@ -5288,13 +5791,23 @@
         ctx.shadowBlur = 0;
 
         ctx.fillStyle = isFinalPhase ? '#ff7a7a' : '#738bb8';
-        ctx.font = '700 22px "Segoe UI", sans-serif';
-        ctx.fillText('SECONDS', 166, 294);
+        ctx.font = '700 22px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+        ctx.fillText('残り時間 (SEC)', 166, 294);
 
-        // Middle column: Total Damage
-        ctx.fillStyle = isRushActive ? '#ffe46b' : '#d4b46a';
-        ctx.font = '700 28px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(isRushActive ? '被害総額  ×2 RUSH!!' : '被害総額', 546, 98);
+        // Middle column: Total Damage (with active RUSH & Chain multiplier readout)
+        const activeChainMult = getChainScoreMultiplier();
+        const chainMultText = formatChainMultiplier(activeChainMult);
+        let dmgHeader = '被害総額';
+        if (isRushActive && activeChainMult > CHAIN_MULT_BASE) {
+          dmgHeader = `被害総額  ×2 RUSH  連携${chainMultText}`;
+        } else if (isRushActive) {
+          dmgHeader = '被害総額  ×2 RUSH!!';
+        } else if (activeChainMult > CHAIN_MULT_BASE) {
+          dmgHeader = `被害総額  連携${chainMultText}`;
+        }
+        ctx.fillStyle = isRushActive ? '#ffe46b' : (activeChainMult > CHAIN_MULT_BASE ? '#ffd56e' : '#d4b46a');
+        ctx.font = '700 26px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText(dmgHeader, 546, 98);
 
         const dmgStr = formatDamage(totalDamage);
         const bounceScale = 1.0 + hudPulse * 0.12;
@@ -5429,53 +5942,82 @@
         }
         ctx.restore();
 
-        // Right column: Phase 7-2 Large Bouncing Combo Display
-        const comboCenterX = 888;
-        if (comboCount >= COMBO_MIN_DISPLAY) {
-          const comboColor = comboCount >= COMBO_MAX_TIER
-            ? '#ff88ff'
-            : (comboCount >= COMBO_HIGH_TIER ? '#ff9442' : '#ffe055');
-          const comboGlow = comboCount >= COMBO_MAX_TIER
-            ? 'rgba(255, 80, 245, 0.92)'
-            : (comboCount >= COMBO_HIGH_TIER ? 'rgba(255, 110, 35, 0.90)' : 'rgba(255, 200, 45, 0.85)');
-          const cScale = 1.0 + comboPulse * COMBO_BOUNCE_SCALE;
-          const cLift = comboPulse * COMBO_BOUNCE_LIFT_PX;
+        // Right column: Phase 13-1 Chain Combo (count, score multiplier, 3.0s remaining window)
+        const chainCenterX = HUD_CHAIN_CENTER_X;
+        const chainActive = chainTimer > 0 && chainCount > 0;
+        const chainColor = chainCount >= CHAIN_TIER4_COUNT
+          ? '#ff88ff'
+          : (chainCount >= CHAIN_TIER3_COUNT
+            ? '#ff9848'
+            : (chainCount >= CHAIN_TIER2_COUNT ? '#ffe055' : (chainActive ? '#8ee2ff' : 'rgba(135, 160, 200, 0.52)')));
+        const chainGlow = chainCount >= CHAIN_TIER4_COUNT
+          ? 'rgba(255, 80, 245, 0.92)'
+          : (chainCount >= CHAIN_TIER3_COUNT
+            ? 'rgba(255, 115, 35, 0.90)'
+            : (chainCount >= CHAIN_TIER2_COUNT ? 'rgba(255, 200, 45, 0.85)' : 'rgba(95, 205, 255, 0.65)'));
 
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = chainColor;
+        ctx.font = '900 22px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+        ctx.fillText(`連携  ${chainMultText}`, chainCenterX, HUD_CHAIN_HEADER_Y);
+
+        if (chainActive) {
+          const chScale = 1.0 + chainPulse * CHAIN_BOUNCE_SCALE;
+          const chLift = chainPulse * CHAIN_BOUNCE_LIFT_PX;
           ctx.save();
-          ctx.translate(comboCenterX, 178 - cLift);
-          ctx.scale(cScale, cScale);
-          ctx.fillStyle = comboColor;
-          ctx.shadowColor = comboGlow;
-          ctx.shadowBlur = 18 + comboPulse * 20;
-          ctx.font = `900 ${comboCount >= 100 ? 74 : 92}px "Segoe UI", system-ui, sans-serif`;
-          ctx.fillText(`${comboCount}`, 0, 0);
+          ctx.translate(chainCenterX, HUD_CHAIN_COUNT_Y - chLift);
+          ctx.scale(chScale, chScale);
+          ctx.fillStyle = chainColor;
+          ctx.shadowColor = chainGlow;
+          ctx.shadowBlur = 16 + chainPulse * 18;
+          ctx.font = '900 76px "Segoe UI", system-ui, sans-serif';
+          ctx.fillText(`${chainCount}`, 0, 0);
           ctx.restore();
           ctx.shadowBlur = 0;
 
-          ctx.fillStyle = comboColor;
-          ctx.font = '900 26px "Segoe UI", sans-serif';
-          ctx.fillText('COMBO', comboCenterX, 250);
-
-          // Combo remaining window bar (1.2s)
-          const cBarW = 164;
-          const cBarH = 10;
-          const cBarX = comboCenterX - cBarW * 0.5;
-          const cBarY = 282;
-          drawRoundRect(ctx, cBarX, cBarY, cBarW, cBarH, 5);
-          ctx.fillStyle = 'rgba(20, 26, 44, 0.88)';
-          ctx.fill();
-          const cFrac = Math.max(0, Math.min(1, comboTimer / COMBO_WINDOW));
-          if (cFrac > 0.01) {
-            drawRoundRect(ctx, cBarX, cBarY, Math.max(6, cBarW * cFrac), cBarH, 5);
-            ctx.fillStyle = comboColor;
-            ctx.fill();
-          }
+          const lastTechLabel = (chainLastTech && CHAIN_TECH_LABELS[chainLastTech]) ? CHAIN_TECH_LABELS[chainLastTech] : '';
+          ctx.fillStyle = '#d4e4ff';
+          ctx.font = '700 17px "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText(lastTechLabel ? `直前：${lastTechLabel}` : 'CHAIN ACTIVE', chainCenterX, HUD_CHAIN_SUB_Y);
         } else {
-          ctx.fillStyle = 'rgba(130, 155, 195, 0.34)';
-          ctx.font = '700 24px "Segoe UI", sans-serif';
-          ctx.fillText('COMBO', comboCenterX, 176);
-          ctx.font = '800 40px "Courier New", monospace';
-          ctx.fillText('—', comboCenterX, 226);
+          ctx.fillStyle = 'rgba(130, 155, 195, 0.42)';
+          ctx.font = '900 62px "Courier New", monospace';
+          ctx.fillText('0', chainCenterX, HUD_CHAIN_COUNT_Y);
+
+          ctx.fillStyle = 'rgba(140, 165, 205, 0.62)';
+          ctx.font = '600 15px "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText('別技で繋ぐと倍率UP', chainCenterX, HUD_CHAIN_SUB_Y);
+        }
+
+        // Chain Combo 3.0s remaining window bar + numeric readout
+        const chBarX = chainCenterX - HUD_CHAIN_BAR_W * 0.5;
+        drawRoundRect(ctx, chBarX, HUD_CHAIN_BAR_Y, HUD_CHAIN_BAR_W, HUD_CHAIN_BAR_H, 5);
+        ctx.fillStyle = 'rgba(20, 26, 44, 0.88)';
+        ctx.fill();
+        const chFrac = Math.max(0, Math.min(1, chainTimer / CHAIN_COMBO_WINDOW));
+        if (chFrac > 0.01) {
+          drawRoundRect(ctx, chBarX, HUD_CHAIN_BAR_Y, Math.max(6, HUD_CHAIN_BAR_W * chFrac), HUD_CHAIN_BAR_H, 5);
+          ctx.fillStyle = chainColor;
+          ctx.fill();
+        }
+
+        ctx.fillStyle = chainActive ? chainColor : 'rgba(135, 160, 200, 0.48)';
+        ctx.font = '700 16px "Courier New", "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText(
+          chainActive ? `残り ${chainTimer.toFixed(1)}s / ${CHAIN_COMBO_WINDOW.toFixed(1)}s` : `窓 ${CHAIN_COMBO_WINDOW.toFixed(1)}s`,
+          chainCenterX,
+          HUD_CHAIN_TIME_Y
+        );
+
+        // Compact consecutive block break readout (Phase 7-2 preserved below Chain bar)
+        if (comboCount >= COMBO_MIN_DISPLAY) {
+          const hitColor = comboCount >= COMBO_MAX_TIER
+            ? '#ff88ff'
+            : (comboCount >= COMBO_HIGH_TIER ? '#ff9442' : '#ffe055');
+          ctx.fillStyle = hitColor;
+          ctx.font = '800 16px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText(`連破 ${comboCount} HIT`, chainCenterX, HUD_CHAIN_BREAK_Y);
         }
 
         // Bottom band: Giant God Warrior Beam / Charge Shot Gauge
@@ -5700,21 +6242,46 @@
         ctx.font = '700 28px "Hiragino Kaku Gothic ProN", sans-serif';
         ctx.fillText('TIME UP  —  最終被害総額', W * 0.5, 68);
 
-        // Phase 9-2: Selected Difficulty Pill Badge on Result Screen
+        // Phase 9-2 & Phase 13-3: Selected Difficulty + Reached Wave Pill Badges on Result Screen
         ctx.save();
-        const dBadgeW = 330;
-        const dBadgeH = 38;
-        const dBadgeCx = 382;
-        const dBadgeCy = 114;
-        drawRoundRect(ctx, dBadgeCx - dBadgeW * 0.5, dBadgeCy - dBadgeH * 0.5, dBadgeW, dBadgeH, 12);
+        drawRoundRect(
+          ctx,
+          HUD_RESULT_DIFF_BADGE_CX - HUD_RESULT_DIFF_BADGE_W * 0.5,
+          HUD_RESULT_BADGE_CY - HUD_RESULT_BADGE_H * 0.5,
+          HUD_RESULT_DIFF_BADGE_W,
+          HUD_RESULT_BADGE_H,
+          HUD_RESULT_BADGE_RADIUS
+        );
         ctx.fillStyle = diff.bg;
         ctx.fill();
         ctx.lineWidth = 2.5;
         ctx.strokeStyle = diff.border;
         ctx.stroke();
         ctx.fillStyle = diff.color;
-        ctx.font = '800 21px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
-        ctx.fillText(`難易度：${diff.label}（スコア×${diff.scoreMult.toFixed(1)}）`, dBadgeCx, dBadgeCy + 1);
+        ctx.font = '800 20px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+        ctx.fillText(`難易度：${diff.label}（×${diff.scoreMult.toFixed(1)}）`, HUD_RESULT_DIFF_BADGE_CX, HUD_RESULT_BADGE_CY + 1);
+
+        const reachedFinal = reachedWave >= WAVE_COUNT;
+        drawRoundRect(
+          ctx,
+          HUD_RESULT_WAVE_BADGE_CX - HUD_RESULT_WAVE_BADGE_W * 0.5,
+          HUD_RESULT_BADGE_CY - HUD_RESULT_BADGE_H * 0.5,
+          HUD_RESULT_WAVE_BADGE_W,
+          HUD_RESULT_BADGE_H,
+          HUD_RESULT_BADGE_RADIUS
+        );
+        ctx.fillStyle = reachedFinal ? 'rgba(54, 24, 14, 0.92)' : 'rgba(14, 30, 52, 0.92)';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = reachedFinal ? 'rgba(255, 130, 82, 0.94)' : 'rgba(110, 210, 255, 0.92)';
+        ctx.stroke();
+        ctx.fillStyle = reachedFinal ? '#ffcf70' : '#8ee2ff';
+        ctx.font = '800 20px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+        ctx.fillText(
+          reachedFinal ? `到達：FINAL WAVE (${WAVE_COUNT}/${WAVE_COUNT})` : `到達：${getWaveLabel(reachedWave)} (${reachedWave}/${WAVE_COUNT})`,
+          HUD_RESULT_WAVE_BADGE_CX,
+          HUD_RESULT_BADGE_CY + 1
+        );
         ctx.restore();
 
         // Left-center: Giant final damage
@@ -6843,7 +7410,7 @@
       b.sleeping = true;
       b.crumbleDuration = DEBRIS_CRUMBLE_DURATION;
       b.crumbleTimer = DEBRIS_CRUMBLE_DURATION;
-      registerBlockBroken(b, false, DEBRIS_SALVAGE_PRICE_MULT, false);
+      registerBlockBroken(b, false, DEBRIS_SALVAGE_PRICE_MULT, false, true);
       spawnBurst(b.pos, zeroVec, 0.42);
       sound.playDebrisCrumble();
     }
@@ -6855,6 +7422,11 @@
       // Phase 12-2: Chain 0.06s hitstop (0.05x) -> 0.30s real-time slow motion (0.25x)
       triggerHitstop();
       slowMoTimer = TOWER_SLOWMO_DURATION;
+
+      // Phase 13-2: Layer large-damage coin bundle ("ジャラッ") and suppress per-block chimes for this burst
+      if (sound.playCoinBundle(coinPitchStep) && chainTimer > 0) {
+        coinPitchStep = Math.min(COIN_PITCH_MAX_STEPS, coinPitchStep + 1);
+      }
 
       // Huge landmark collapse bonus + trigger/extend 更地RUSH + HUD popup
       const wasInRush = rushState.active;
@@ -6982,7 +7554,7 @@
       }
     }
 
-    function registerBlockBroken(b, fromBeam = false, priceMult = 1.0, grantGauge = true) {
+    function registerBlockBroken(b, fromBeam = false, priceMult = 1.0, grantGauge = true, isSalvage = false, suppressCoin = false) {
       if (b.broken) return;
       b.broken = true;
       b.detached = true;
@@ -6994,6 +7566,15 @@
 
       if (gameState === 'PLAYING' && grantGauge && !fromBeam) {
         addBeamGauge(BEAM_GAUGE_PER_BLOCK);
+      }
+
+      // Phase 13-2: Confirmed block destruction coin sound (salvage = quiet 1-note; normal = 2-note with semitone escalation during chain window)
+      if (gameState === 'PLAYING' && !suppressCoin) {
+        if (isSalvage) {
+          sound.playCoinSalvage();
+        } else if (sound.playCoinChime(coinPitchStep) && chainTimer > 0) {
+          coinPitchStep = Math.min(COIN_PITCH_MAX_STEPS, coinPitchStep + 1);
+        }
       }
 
       // Phase 7-2: Track block destruction combo (within 1.2s)
@@ -7142,6 +7723,9 @@
       blastFlashIntensity = Math.max(blastFlashIntensity, 8.8);
 
       sound.playFuelTankExplosion();
+      if (gameState === 'PLAYING' && sound.playCoinBundle(coinPitchStep) && chainTimer > 0) {
+        coinPitchStep = Math.min(COIN_PITCH_MAX_STEPS, coinPitchStep + 1);
+      }
       applyRadialBlast(tank.pos, FUEL_TANK_BLAST_RADIUS, 2.35, fromBeam);
     }
 
@@ -7381,6 +7965,7 @@
       heli.state = 'CRASHING';
       heli.crashTimer = 0;
       heli.smokeAcc = 0;
+      recordChainCombo(CHAIN_TECH_ENEMY_DOWN);
 
       let vx = vel.x * 0.45 + (Math.random() - 0.5) * 0.25;
       let vz = vel.z * 0.45 + (Math.random() - 0.5) * 0.25;
@@ -7754,12 +8339,13 @@
       return true;
     }
 
-    function crashAttackHeli(hitDir, instantFromCharge = false) {
+    function crashAttackHeli(hitDir, instantFromCharge = false, killedBySmg = false) {
       if (attackHeli.state !== 'FLYING') return;
       attackHeli.state = 'CRASHING';
       attackHeli.crashTimer = 0;
       attackHeli.crashMaxTime = instantFromCharge ? 0.65 : HELI_CRASH_MAX_TIME;
       attackHeli.smokeAcc = 0;
+      recordChainCombo(killedBySmg ? CHAIN_TECH_SMG : CHAIN_TECH_ENEMY_DOWN);
 
       const push = instantFromCharge ? 1.15 : 0.65;
       attackHeli.vel.set(
@@ -7821,7 +8407,7 @@
       attackHeli.beamHitFlash = 0.14;
       spawnSparksOnly(attackHeli.pos, 10, 1.05);
       if (attackHeli.smgHits >= ATTACK_HELI_SMG_HITS_TO_KILL) {
-        crashAttackHeli(hitDir, false);
+        crashAttackHeli(hitDir, false, true);
       } else {
         sound.playTowerCrack();
       }
@@ -8366,6 +8952,7 @@
           pulseHandHaptics(handRef, 0.96, 115, 0);
         }
         // Phase 9-1(b): +8% beam gauge reward on successful missile parry (independent of downstream blast damage)
+        recordChainCombo(CHAIN_TECH_PARRY);
         const parryGauge = addBeamGauge(MISSILE_PARRY_GAUGE_BONUS);
         hudNeedsRedraw = true;
         showHudPopup(
@@ -8976,7 +9563,7 @@
       return spawned;
     }
 
-    function destroyTank(t) {
+    function destroyTank(t, killedBySmg = false) {
       t.state = 'RESPAWNING';
       t.spawnTimer = TANK_RESPAWN_DELAY;
       t.group.visible = false;
@@ -8993,6 +9580,7 @@
       sound.playTankExplosion();
 
       if (gameState === 'PLAYING') {
+        recordChainCombo(killedBySmg ? CHAIN_TECH_SMG : CHAIN_TECH_ENEMY_DOWN);
         const added = addDamageScore(TANK_REWARD_DAMAGE);
         const rushExt = extendSarachiRush();
         hudPulse = Math.max(hudPulse, 1.0);
@@ -9011,7 +9599,7 @@
       }
     }
 
-    function damageTank(t, amount = 1, handRef = null, ignoreCooldown = false) {
+    function damageTank(t, amount = 1, handRef = null, ignoreCooldown = false, fromSmg = false) {
       if (gameState !== 'PLAYING' || t.state !== 'ACTIVE') return false;
       if (!ignoreCooldown && t.hitCooldown > 0) return false;
 
@@ -9020,7 +9608,7 @@
       t.hitFlash = 0.18;
 
       if (t.hp <= 0) {
-        destroyTank(t);
+        destroyTank(t, fromSmg);
         if (handRef) pulseHandHaptics(handRef, 0.92, 110, 0);
         return true;
       }
@@ -9198,6 +9786,7 @@
         spawnSparksOnly(s.pos, 20, 1.25);
         sound.playFistImpactLayer(Math.min(FIST_IMPACT_POWER_MAX, speed / FIST_IMPACT_SPEED_NORM));
         sound.playMissileParry();
+        recordChainCombo(CHAIN_TECH_PARRY);
         if (handRef) pulseHandHaptics(handRef, 0.96, 115, 0);
         parriedAny = true;
       }
@@ -9567,7 +10156,7 @@
       ufoGroup.visible = false;
     }
 
-    function explodeUfo() {
+    function explodeUfo(killedBySmg = false) {
       ufo.state = 'GONE';
       ufoGroup.visible = false;
 
@@ -9597,6 +10186,7 @@
       sound.playUfoExplosion();
 
       if (gameState === 'PLAYING') {
+        recordChainCombo(killedBySmg ? CHAIN_TECH_SMG : CHAIN_TECH_ENEMY_DOWN);
         const wasInRush = rushState.active;
         const added = addDamageScore(UFO_REWARD_DAMAGE);
         triggerSarachiRush('UFO DOWN', false);
@@ -9613,12 +10203,12 @@
       }
     }
 
-    function damageUfo(amount) {
+    function damageUfo(amount, fromSmg = false) {
       if (gameState !== 'PLAYING' || ufo.state !== 'FLYING') return false;
       ufo.hp -= amount;
       ufo.hitFlash = 0.16;
       if (ufo.hp <= 0) {
-        explodeUfo();
+        explodeUfo(fromSmg);
         return true;
       }
       spawnSparksOnly(ufo.pos, 18, 1.25);
@@ -10090,7 +10680,7 @@
       sound.playDroneOrbLaunch();
     }
 
-    function crashBomberDrone(hitDir, instantFromCharge = false) {
+    function crashBomberDrone(hitDir, instantFromCharge = false, killedBySmg = false) {
       if (bomberDrone.state !== 'FLYING') return;
       triggerHitstop();
       cancelDroneTelegraph();
@@ -10098,6 +10688,7 @@
       bomberDrone.crashTimer = 0;
       bomberDrone.crashMaxTime = instantFromCharge ? 0.85 : DRONE_CRASH_MAX_TIME;
       bomberDrone.smokeAcc = 0;
+      recordChainCombo(killedBySmg ? CHAIN_TECH_SMG : CHAIN_TECH_ENEMY_DOWN);
 
       const push = instantFromCharge ? 0.95 : 0.45;
       bomberDrone.vel.set(
@@ -10168,13 +10759,13 @@
       }
     }
 
-    function damageBomberDrone(amount, hitDir, heavyHit = false) {
+    function damageBomberDrone(amount, hitDir, heavyHit = false, fromSmg = false) {
       if (gameState !== 'PLAYING' || bomberDrone.state !== 'FLYING') return false;
       bomberDrone.smgHits += amount;
       bomberDrone.hitFlash = heavyHit ? DRONE_HIT_FLASH_DURATION * 1.6 : DRONE_HIT_FLASH_DURATION;
       spawnSparksOnly(bomberDrone.pos, heavyHit ? 26 : 10, heavyHit ? 1.45 : 1.05);
       if (bomberDrone.smgHits >= DRONE_SMG_HITS_TO_KILL) {
-        crashBomberDrone(hitDir, heavyHit);
+        crashBomberDrone(hitDir, heavyHit, fromSmg);
       } else {
         sound.playDroneHit();
       }
@@ -10804,6 +11395,7 @@
       }
 
       sound.playBarrierReflect();
+      recordChainCombo(CHAIN_TECH_BARRIER);
       for (let i = 0; i < hands.length; i++) {
         if (hands[i].connected) {
           pulseHandHaptics(hands[i], 1.0, 145, 0);
@@ -11228,6 +11820,8 @@
       isPassiveRecovering = false;
       isReliefValveActive = false;
       resetCombo();
+      resetChainCombo();
+      resetWaveState();
       finalPhaseActive = false;
       isNewSessionBest = false;
       fistTrimMat.color.setHex(FIST_TRIM_IDLE_HEX);
@@ -11330,6 +11924,8 @@
       desktopFireMouseHeld = false;
       desktopSmgHoldActive = false;
       resetCombo();
+      resetChainCombo();
+      waveBannerQueue.active = false;
       if (totalDamage > sessionBestDamage) {
         sessionBestDamage = totalDamage;
         isNewSessionBest = true;
@@ -11514,9 +12110,11 @@
         return false;
       }
 
-      // Valid hit: consume the 1-per-play Finishing Move
+      // Valid hit: consume the 1-per-play Finishing Move, record Slam chain & arm 5.0s Finish Chain window
       finisherUsesLeft = Math.max(0, finisherUsesLeft - 1);
       finisherCooldown = FINISHER_COOLDOWN;
+      recordChainCombo(CHAIN_TECH_SLAM);
+      armFinishChainWindow();
       hudNeedsRedraw = true;
 
       let destroyedCount = 0;
@@ -11663,6 +12261,7 @@
         const dz = tank.pos.z - tmpVecA.z;
         const tHitR = FIST_RADIUS + tank.radius + 0.015;
         if (dx * dx + dy * dy + dz * dz <= tHitR * tHitR) {
+          recordChainCombo(CHAIN_TECH_FIST);
           detonateFuelTank(tank, false);
           if (handRef) pulseHandHaptics(handRef, 0.95, 130, 0);
         }
@@ -11731,6 +12330,7 @@
           wakeBlock(b, impX, impY, impZ, angX, angY, angZ, 0, wasStanding, false, BLOCK_MAX_SPEED, BLOCK_MAX_UP_VEL);
           if (wasUnbroken) {
             markAttackAction();
+            recordChainCombo(CHAIN_TECH_FIST);
             registerBlockBroken(b, false);
           }
           hitCount++;
@@ -11743,7 +12343,7 @@
 
       if (hitCount > 0) {
         sound.playFistImpactLayer(hitIntensity);
-        sound.playCrash(hitIntensity, false, comboCount, hitCount);
+        sound.playCrash(hitIntensity, false, coinPitchStep, hitCount);
         triggerHaptics(handRef, hitIntensity);
       }
     }
@@ -11973,7 +12573,7 @@
                 // Heavy momentum transfer damping on incoming block
                 a.vel.multiplyScalar(0.35);
                 spawnBurst(t.pos, t.vel, 0.45);
-                sound.playCrash(Math.min(0.7, Math.sqrt(speedSq) * 0.55), true, comboCount);
+                sound.playCrash(Math.min(0.7, Math.sqrt(speedSq) * 0.55), true, coinPitchStep);
                 break;
               }
             }
@@ -12191,11 +12791,12 @@
         BLOCK_MAX_SPEED,
         BLOCK_MAX_UP_VEL
       );
+      recordChainCombo(CHAIN_TECH_SMG);
       registerBlockBroken(b, true);
       spawnCutSparks(smgHitPosTmp, horizX, horizZ);
       spawnBurst(b.pos, b.vel, 0.58);
       sound.playBeamCut();
-      sound.playDestruction(DESTRUCT_SCALE_SMALL, SMG_BLOCK_DESTRUCT_INTENSITY, comboCount, true);
+      sound.playDestruction(DESTRUCT_SCALE_SMALL, SMG_BLOCK_DESTRUCT_INTENSITY, coinPitchStep, true);
 
       // Leave molten cut glow on intact lower block directly beneath
       if (b.floorIndex > 0) {
@@ -12330,12 +12931,13 @@
           } else if (hitKind === 'attack_heli') {
             hitAttackHeliBySmg(b.dir);
           } else if (hitKind === 'drone') {
-            damageBomberDrone(1, b.dir, false);
+            damageBomberDrone(1, b.dir, false, true);
           } else if (hitKind === 'ufo') {
-            damageUfo(1);
+            damageUfo(1, true);
           } else if (hitKind === 'tank') {
-            damageTank(hitObj, TANK_SMG_DAMAGE, null, true);
+            damageTank(hitObj, TANK_SMG_DAMAGE, null, true, true);
           } else if (hitKind === 'fuel_tank') {
+            recordChainCombo(CHAIN_TECH_SMG);
             detonateFuelTank(hitObj, true);
           } else if (hitKind === 'block') {
             destroySingleBlockBySmg(hitObj, b.dir, bulletHand);
@@ -12642,7 +13244,8 @@
 
         // dominoDepth = DOMINO_MAX_DEPTH keeps destruction strictly inside the blast corridor (+ upper floors of hit building)
         wakeBlock(b, impX, impY, impZ, angX, angY, angZ, DOMINO_MAX_DEPTH, true, true, BLOCK_BLAST_MAX_SPEED, BLOCK_BLAST_MAX_UP_VEL);
-        registerBlockBroken(b, true);
+        recordChainCombo(CHAIN_TECH_CHARGE);
+        registerBlockBroken(b, true, 1.0, true, false, isFinal);
         spawnBlastBurst(b.pos, chargeBlastCenter, isFinal ? 1.35 : 0.95);
 
         blockMeshes[b.variant].setColorAt(b.instId, blastSootColor);
@@ -12661,6 +13264,7 @@
         closestPointOnSegment(segA, segB, tank.pos, chargeBlastCenter);
         const tReach = radius + tank.radius;
         if (tank.pos.distanceToSquared(chargeBlastCenter) <= tReach * tReach) {
+          recordChainCombo(CHAIN_TECH_CHARGE);
           detonateFuelTank(tank, true);
           blastHitSum.add(tank.pos);
           hitCount++;
@@ -12833,7 +13437,7 @@
             spawnShockwave(blastHitSum, UP_AXIS, 0.03, 0.26, 0.28, 0xffe2a8);
           }
 
-          sound.playChargeBlast(false, comboCount);
+          sound.playChargeBlast(false, coinPitchStep);
           if (chargeShot.sourceType === 'vr' && chargeShot.hand) {
             pulseHandHaptics(chargeShot.hand, 0.88, 65, 45);
           }
@@ -12851,10 +13455,16 @@
           if (overTable && chargeShot.pos.y < TABLE_Y + 0.04) {
             chargeShot.pos.y = TABLE_Y + 0.04;
           }
-          checkAttackHeliChargeHit(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS);
-          checkUfoChargeHit(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS);
-          checkBomberDroneChargeHit(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS);
-          blastBlocksAlongSegment(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS, true);
+          const finalHitHeli = checkAttackHeliChargeHit(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS);
+          const finalHitUfo = checkUfoChargeHit(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS);
+          const finalHitDrone = checkBomberDroneChargeHit(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS);
+          const finalHitBlocks = blastBlocksAlongSegment(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS, true);
+          // Phase 13-2: Layer large-damage coin bundle ("ジャラッ") when Charge Shot final explosion deals damage
+          if (finalHitBlocks > 0 || finalHitHeli || finalHitUfo || finalHitDrone) {
+            if (sound.playCoinBundle(coinPitchStep) && chainTimer > 0) {
+              coinPitchStep = Math.min(COIN_PITCH_MAX_STEPS, coinPitchStep + 1);
+            }
+          }
 
           // Intense final flash + wider layered expanding shockwave rings (~2.2 building widths)
           blastFlashLight.position.copy(chargeShot.pos);
@@ -13829,9 +14439,7 @@
         if (!lastAttackGraceActive) {
           gameElapsed += simDt;
           timeLeft = Math.max(0, timeLeft - simDt);
-          if (!finalPhaseActive && timeLeft < FINAL_PHASE_TIME && timeLeft > 0) {
-            triggerFinalPhase();
-          }
+          updateWaveProgression(rawDt);
           if (timeLeft <= 0) {
             timeLeft = 0;
             if (hasActivePlayerProjectiles()) {
@@ -13860,6 +14468,7 @@
       updateSarachiRush(simDt, rawDt);
       updatePassiveGaugeRecovery(simDt);
       updateCombo(simDt, rawDt);
+      updateChainCombo(simDt, rawDt);
       updateSmg(simDt, nowSec);
       updateChargeShot(simDt, nowSec);
       updateChargeEffects(simDt);
