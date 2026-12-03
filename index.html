@@ -397,6 +397,29 @@
     const RANK_A = 40000;                        // A Rank threshold (億円)
     const RANK_B = 25000;                        // B Rank threshold (億円)
 
+    // Phase 11-1: Result Screen Near-Rank Callout & S-Rank Celebration
+    const RESULT_NEAR_RANK_RATIO = 0.10;               // Emphasize shortfall only when within 10% of next rank threshold
+    const RESULT_CALLOUT_PULSE_SPEED = 5.5;            // Emphasis glow pulse frequency (rad/s)
+    const RESULT_CALLOUT_PULSE_BASE = 0.65;            // Base glow factor during callout pulse
+    const RESULT_CALLOUT_PULSE_AMP = 0.35;             // Pulse amplitude added to callout glow
+    const RESULT_CALLOUT_BOX_W = 640;                  // Callout banner width on 1024x512 HUD canvas (px)
+    const RESULT_CALLOUT_BOX_H = 48;                   // Callout banner height on 1024x512 HUD canvas (px)
+    const RESULT_CALLOUT_BOX_RADIUS = 14;              // Callout banner corner radius (px)
+    const RESULT_CALLOUT_BOX_CY = 304;                 // Callout banner vertical center Y (px)
+    const RESULT_CALLOUT_LINE_WIDTH = 3.2;             // Callout banner border stroke width (px)
+    const RESULT_CALLOUT_SHADOW_BLUR = 20;             // Callout banner peak shadow blur (px)
+    const RESULT_CALLOUT_FONT_SIZE = 28;               // Callout banner text font size (px)
+    const RESULT_CALLOUT_TEXT_OFFSET_Y = 1;            // Baseline centering Y offset inside callout banner (px)
+    const RESULT_COMPACT_DAMAGE_Y = 202;               // Final damage Y when callout banner is shown (px)
+    const RESULT_COMPACT_BADGE_CY = 186;               // Rank emblem center Y when callout banner is shown (px)
+    const RESULT_COMPACT_BADGE_H = 162;                // Rank emblem height when callout banner is shown (px)
+    const RESULT_COMPACT_BADGE_LABEL_OFFSET_Y = -54;   // "RANK" label Y offset in compact emblem (px)
+    const RESULT_COMPACT_BADGE_GRADE_OFFSET_Y = 16;    // Grade letter Y offset in compact emblem (px)
+    const RESULT_COMPACT_BADGE_GRADE_FONT_SIZE = 110;  // Grade letter font size in compact emblem (px)
+    const RESULT_COMPACT_CLEAR_RATE_Y = 356;           // Clear rate line Y when callout banner is shown (px)
+    const RESULT_COMPACT_BEST_Y = 400;                 // Session best line Y when callout banner is shown (px)
+    const RESULT_COMPACT_RETRY_Y = 452;                // Retry prompt Y when callout banner is shown (px)
+
     // Phase 8-1: Heavy Bomber Drone (spawns once at ~25s, high altitude, 3 rifle hits or Charge Shot = +2,000億円)
     const DRONE_SPAWN_TIME = 25.0;               // Appears once at ~25s after game start (no respawn)
     const DRONE_ALTITUDE = 1.15;                 // Hover height above TABLE_Y (~2.05m world Y, out of fist reach)
@@ -495,6 +518,16 @@
     const DIFFICULTY_HARD_SCORE_MULT = 1.5;            // Total damage score multiplier on Hard
     const DIFFICULTY_HARD_DRONE_SPAWN_TIME = 20.0;     // Bomber Drone spawn time on Hard (s)
 
+    // Phase 11-2: Difficulty-Based Enemy Overlap Schedule (Phase 9 numeric multipliers preserved)
+    const DIFFICULTY_EASY_DRONE_FALLBACK_TIME = 36.0;  // Easy: Bomber Drone fallback spawn if Attack Heli survives (s)
+    const DIFFICULTY_HARD_PEAK_WAVE_TIME = 25.0;       // Hard: Intentional climax simultaneous tank wave time (s)
+    const DIFFICULTY_HARD_PEAK_TANK_COUNT = 2;         // Hard: Simultaneous tanks spawned at climax wave (within cap)
+    const DIFFICULTY_NO_PEAK_WAVE_TIME = -1;           // Sentinel disabling simultaneous climax tank wave
+    const DIFFICULTY_NO_PEAK_TANK_COUNT = 0;           // Sentinel for 0 simultaneous climax tanks
+    const HARD_PEAK_POPUP_DURATION = 2.0;              // HUD popup duration for Hard 25s tank reinforcement (s)
+    const HARD_PEAK_POPUP_PRIORITY = 1;                // HUD popup priority for Hard 25s tank reinforcement
+    const HARD_PEAK_HUD_PULSE = 0.85;                  // HUD bounce pulse intensity on Hard 25s tank reinforcement
+
     const DIFFICULTY_DEFAULT_INDEX = 1;                // Default: ふつう (0: やさしい, 1: ふつう, 2: むずかしい)
     const DIFFICULTY_PRESETS = [
       {
@@ -511,7 +544,12 @@
         finalPhaseMaxTanks: DIFFICULTY_EASY_FINAL_MAX_TANKS,
         gaugeMult: DIFFICULTY_EASY_GAUGE_MULT,
         scoreMult: DIFFICULTY_EASY_SCORE_MULT,
-        droneSpawnTime: DIFFICULTY_EASY_DRONE_SPAWN_TIME
+        droneSpawnTime: DIFFICULTY_EASY_DRONE_SPAWN_TIME,
+        droneWaitForAttackHeli: true,
+        droneFallbackTime: DIFFICULTY_EASY_DRONE_FALLBACK_TIME,
+        pauseTankSpawnDuringDrone: true,
+        peakTankWaveTime: DIFFICULTY_NO_PEAK_WAVE_TIME,
+        peakTankWaveCount: DIFFICULTY_NO_PEAK_TANK_COUNT
       },
       {
         id: 'normal',
@@ -527,7 +565,12 @@
         finalPhaseMaxTanks: DIFFICULTY_NORMAL_FINAL_MAX_TANKS,
         gaugeMult: DIFFICULTY_NORMAL_GAUGE_MULT,
         scoreMult: DIFFICULTY_NORMAL_SCORE_MULT,
-        droneSpawnTime: DIFFICULTY_NORMAL_DRONE_SPAWN_TIME
+        droneSpawnTime: DIFFICULTY_NORMAL_DRONE_SPAWN_TIME,
+        droneWaitForAttackHeli: false,
+        droneFallbackTime: DIFFICULTY_NORMAL_DRONE_SPAWN_TIME,
+        pauseTankSpawnDuringDrone: false,
+        peakTankWaveTime: DIFFICULTY_NO_PEAK_WAVE_TIME,
+        peakTankWaveCount: DIFFICULTY_NO_PEAK_TANK_COUNT
       },
       {
         id: 'hard',
@@ -543,7 +586,12 @@
         finalPhaseMaxTanks: DIFFICULTY_HARD_FINAL_MAX_TANKS,
         gaugeMult: DIFFICULTY_HARD_GAUGE_MULT,
         scoreMult: DIFFICULTY_HARD_SCORE_MULT,
-        droneSpawnTime: DIFFICULTY_HARD_DRONE_SPAWN_TIME
+        droneSpawnTime: DIFFICULTY_HARD_DRONE_SPAWN_TIME,
+        droneWaitForAttackHeli: false,
+        droneFallbackTime: DIFFICULTY_HARD_DRONE_SPAWN_TIME,
+        pauseTankSpawnDuringDrone: false,
+        peakTankWaveTime: DIFFICULTY_HARD_PEAK_WAVE_TIME,
+        peakTankWaveCount: DIFFICULTY_HARD_PEAK_TANK_COUNT
       }
     ];
 
@@ -4478,6 +4526,58 @@
       };
     }
 
+    // Phase 11-1: Result screen near-rank callout (<= 10% shortfall) & S-rank celebration
+    function evaluateResultRankCallout(damageOku) {
+      if (damageOku >= RANK_S) {
+        return {
+          kind: 'S_CLEAR',
+          text: '★ Sランク達成！ ★',
+          color: '#ffe866',
+          glow: 'rgba(255, 210, 50, 0.95)',
+          border: 'rgba(255, 232, 102, 0.96)',
+          bg: 'rgba(64, 46, 6, 0.92)'
+        };
+      }
+
+      let nextGrade = 'B';
+      let nextThreshold = RANK_B;
+      let color = '#66d4ff';
+      let glow = 'rgba(80, 200, 255, 0.92)';
+      let border = 'rgba(110, 215, 255, 0.95)';
+      let bg = 'rgba(12, 34, 58, 0.92)';
+
+      if (damageOku >= RANK_A) {
+        nextGrade = 'S';
+        nextThreshold = RANK_S;
+        color = '#ffe55c';
+        glow = 'rgba(255, 200, 40, 0.94)';
+        border = 'rgba(255, 224, 96, 0.96)';
+        bg = 'rgba(56, 40, 6, 0.92)';
+      } else if (damageOku >= RANK_B) {
+        nextGrade = 'A';
+        nextThreshold = RANK_A;
+        color = '#ff8c52';
+        glow = 'rgba(255, 110, 45, 0.92)';
+        border = 'rgba(255, 145, 85, 0.95)';
+        bg = 'rgba(52, 20, 10, 0.92)';
+      }
+
+      const shortfall = Math.ceil(nextThreshold - damageOku);
+      if (shortfall > 0 && shortfall <= nextThreshold * RESULT_NEAR_RANK_RATIO) {
+        return {
+          kind: 'NEAR_NEXT',
+          nextGrade,
+          shortfall,
+          text: `あと ${shortfall.toLocaleString('ja-JP')}億円で ${nextGrade}ランク！`,
+          color,
+          glow,
+          border,
+          bg
+        };
+      }
+      return null;
+    }
+
     function triggerSarachiRush(triggerLabel, showPopup = true) {
       if (gameState !== 'PLAYING') return false;
       recentBreakTimes.length = 0;
@@ -4784,11 +4884,16 @@
 
         const tankSummary = diff.finalPhaseMaxTanks > diff.maxTanks
           ? `戦車最大${diff.maxTanks}→終盤${diff.finalPhaseMaxTanks}`
-          : `戦車最大${diff.maxTanks}`;
+          : (diff.peakTankWaveTime >= 0
+            ? `戦車最大${diff.maxTanks}(${diff.peakTankWaveTime.toFixed(0)}s同時${diff.peakTankWaveCount}両)`
+            : `戦車最大${diff.maxTanks}`);
+        const droneSummary = diff.droneWaitForAttackHeli
+          ? `ドローン(ヘリ撃墜後/最大${diff.droneFallbackTime.toFixed(0)}s)`
+          : `ドローン${diff.droneSpawnTime.toFixed(0)}s`;
         ctx.fillStyle = diff.color;
         ctx.font = '700 19px "Hiragino Kaku Gothic ProN", sans-serif';
         ctx.fillText(
-          `${diff.label}：ミサイル${diff.missileInterval.toFixed(1)}s（終盤/RUSH ${diff.rushMissileInterval.toFixed(1)}s） ／ ${tankSummary} ／ ドローン${diff.droneSpawnTime.toFixed(0)}s`,
+          `${diff.label}：ミサイル${diff.missileInterval.toFixed(1)}s（終盤/RUSH ${diff.rushMissileInterval.toFixed(1)}s） ／ ${tankSummary} ／ ${droneSummary}`,
           W * 0.5,
           316
         );
@@ -5248,9 +5353,11 @@
           ctx.fillText('CHARGE SHOT READY（長押し）', barX + barW * 0.5, barY + barH * 0.5 + 1);
         }
       } else {
-        // RESULT state: final damage + Phase 7-4 large Rank (S/A/B/C) + Phase 9-2 chosen difficulty + in-memory session personal best
+        // RESULT state: final damage + Phase 7-4 large Rank (S/A/B/C) + Phase 9-2 chosen difficulty + Phase 11-1 near-rank/S celebration + in-memory session personal best
         const rankInfo = evaluateDamageRank(totalDamage);
         const bestRankInfo = evaluateDamageRank(sessionBestDamage);
+        const rankCallout = evaluateResultRankCallout(totalDamage);
+        const hasCallout = rankCallout !== null;
 
         ctx.fillStyle = '#9bb2d8';
         ctx.font = '700 28px "Hiragino Kaku Gothic ProN", sans-serif';
@@ -5279,15 +5386,15 @@
         ctx.shadowColor = 'rgba(255, 175, 40, 0.85)';
         ctx.shadowBlur = 32;
         ctx.font = `900 ${dmgStr.length > 7 ? 98 : 114}px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif`;
-        ctx.fillText(dmgStr, 382, 220);
+        ctx.fillText(dmgStr, 382, hasCallout ? RESULT_COMPACT_DAMAGE_Y : 220);
         ctx.shadowBlur = 0;
 
         // Right: Large Rank Emblem (S / A / B / C)
         ctx.save();
         const badgeW = 192;
-        const badgeH = 178;
+        const badgeH = hasCallout ? RESULT_COMPACT_BADGE_H : 178;
         const badgeCx = 824;
-        const badgeCy = 204;
+        const badgeCy = hasCallout ? RESULT_COMPACT_BADGE_CY : 204;
         drawRoundRect(ctx, badgeCx - badgeW * 0.5, badgeCy - badgeH * 0.5, badgeW, badgeH, 22);
         ctx.fillStyle = rankInfo.bg;
         ctx.fill();
@@ -5300,40 +5407,70 @@
 
         ctx.fillStyle = 'rgba(235, 242, 255, 0.82)';
         ctx.font = '800 22px "Segoe UI", sans-serif';
-        ctx.fillText('RANK', badgeCx, badgeCy - 60);
+        ctx.fillText('RANK', badgeCx, badgeCy + (hasCallout ? RESULT_COMPACT_BADGE_LABEL_OFFSET_Y : -60));
 
         ctx.fillStyle = rankInfo.color;
         ctx.shadowColor = rankInfo.glow;
         ctx.shadowBlur = 26;
-        ctx.font = '900 120px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText(rankInfo.grade, badgeCx, badgeCy + 18);
+        ctx.font = `900 ${hasCallout ? RESULT_COMPACT_BADGE_GRADE_FONT_SIZE : 120}px "Segoe UI", system-ui, sans-serif`;
+        ctx.fillText(rankInfo.grade, badgeCx, badgeCy + (hasCallout ? RESULT_COMPACT_BADGE_GRADE_OFFSET_Y : 18));
         ctx.restore();
         ctx.shadowBlur = 0;
+
+        // Phase 11-1: Emphasized Near-Rank Callout (<= 10% shortfall) or S-Rank Celebration
+        if (hasCallout) {
+          const calloutPulse = RESULT_CALLOUT_PULSE_BASE + RESULT_CALLOUT_PULSE_AMP * Math.sin(nowSec * RESULT_CALLOUT_PULSE_SPEED);
+          ctx.save();
+          drawRoundRect(
+            ctx,
+            W * 0.5 - RESULT_CALLOUT_BOX_W * 0.5,
+            RESULT_CALLOUT_BOX_CY - RESULT_CALLOUT_BOX_H * 0.5,
+            RESULT_CALLOUT_BOX_W,
+            RESULT_CALLOUT_BOX_H,
+            RESULT_CALLOUT_BOX_RADIUS
+          );
+          ctx.fillStyle = rankCallout.bg;
+          ctx.fill();
+          ctx.lineWidth = RESULT_CALLOUT_LINE_WIDTH;
+          ctx.strokeStyle = rankCallout.border;
+          ctx.shadowColor = rankCallout.glow;
+          ctx.shadowBlur = RESULT_CALLOUT_SHADOW_BLUR * calloutPulse;
+          ctx.stroke();
+
+          ctx.fillStyle = rankCallout.color;
+          ctx.shadowColor = rankCallout.glow;
+          ctx.shadowBlur = RESULT_CALLOUT_SHADOW_BLUR * calloutPulse;
+          ctx.font = `900 ${RESULT_CALLOUT_FONT_SIZE}px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif`;
+          ctx.fillText(rankCallout.text, W * 0.5, RESULT_CALLOUT_BOX_CY + RESULT_CALLOUT_TEXT_OFFSET_Y);
+          ctx.restore();
+          ctx.shadowBlur = 0;
+        }
 
         const pct = Math.round((brokenBlocksCount / blocks.length) * 100);
         ctx.fillStyle = '#b4c6e6';
         ctx.font = '700 28px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(`更地達成率 ${pct}% （${brokenBlocksCount} / ${blocks.length} ブロック破壊）`, W * 0.5, 336);
+        ctx.fillText(`更地達成率 ${pct}% （${brokenBlocksCount} / ${blocks.length} ブロック破壊）`, W * 0.5, hasCallout ? RESULT_COMPACT_CLEAR_RATE_Y : 336);
 
         // Session personal best (in-memory only)
+        const bestY = hasCallout ? RESULT_COMPACT_BEST_Y : 386;
         if (isNewSessionBest) {
           ctx.fillStyle = '#ffe56b';
           ctx.shadowColor = 'rgba(255, 195, 45, 0.78)';
           ctx.shadowBlur = 14;
           ctx.font = '800 28px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
-          ctx.fillText(`★ NEW BEST!!  セッション自己ベスト：${formatDamage(sessionBestDamage)}（RANK ${bestRankInfo.grade}）`, W * 0.5, 386);
+          ctx.fillText(`★ NEW BEST!!  セッション自己ベスト：${formatDamage(sessionBestDamage)}（RANK ${bestRankInfo.grade}）`, W * 0.5, bestY);
           ctx.shadowBlur = 0;
         } else {
           ctx.fillStyle = '#9ec4f2';
           ctx.font = '700 26px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
-          ctx.fillText(`セッション自己ベスト：${formatDamage(sessionBestDamage)}（RANK ${bestRankInfo.grade}）`, W * 0.5, 386);
+          ctx.fillText(`セッション自己ベスト：${formatDamage(sessionBestDamage)}（RANK ${bestRankInfo.grade}）`, W * 0.5, bestY);
         }
 
         if (resultElapsed >= RESULT_LOCKOUT) {
           const blink = 0.55 + 0.45 * Math.sin(nowSec * 4.0);
           ctx.fillStyle = `rgba(255, 240, 190, ${blink.toFixed(2)})`;
           ctx.font = '700 32px "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText('トリガーで再挑戦', W * 0.5, 446);
+          ctx.fillText('トリガーで再挑戦', W * 0.5, hasCallout ? RESULT_COMPACT_RETRY_Y : 446);
         }
       }
 
@@ -8320,6 +8457,7 @@
     }
 
     const tanks = Array.from({ length: TANK_POOL_SIZE }, (_, idx) => createTankUnit(idx));
+    let hardPeakWaveTriggered = false;
     const tankTmpVec = new THREE.Vector3();
     const tankMuzzleWorld = new THREE.Vector3();
     const TANK_DIRS = [
@@ -8446,6 +8584,7 @@
 
     function resetTanks() {
       const diff = getCurrentDifficulty();
+      hardPeakWaveTriggered = false;
       for (let i = 0; i < TANK_POOL_SIZE; i++) {
         const t = tanks[i];
         t.state = 'WAITING';
@@ -8458,6 +8597,36 @@
         t.smokeAcc = 0;
         t.group.visible = false;
       }
+    }
+
+    // Phase 11-2: Hard 25s intentional climax wave (spawn up to 2 tanks simultaneously within active cap)
+    function triggerHardPeakTankWave(activeTankCap, waveCount) {
+      let activeCount = 0;
+      for (let i = 0; i < activeTankCap; i++) {
+        if (tanks[i].state === 'ACTIVE') activeCount++;
+      }
+      const canSpawn = Math.min(waveCount, Math.max(0, activeTankCap - activeCount));
+      let spawned = 0;
+      for (let i = 0; i < activeTankCap && spawned < canSpawn; i++) {
+        const t = tanks[i];
+        if (t.state === 'WAITING' || t.state === 'RESPAWNING') {
+          spawnTankUnit(t);
+          spawned++;
+        }
+      }
+      if (spawned > 0) {
+        hudPulse = Math.max(hudPulse, HARD_PEAK_HUD_PULSE);
+        hudNeedsRedraw = true;
+        showHudPopup(
+          'WARNING: TANK ASSAULT',
+          `戦車${spawned}両 同時増援!! 猛攻を凌げ`,
+          HARD_PEAK_POPUP_DURATION,
+          '#ff6644',
+          'rgba(255, 70, 35, 0.95)',
+          HARD_PEAK_POPUP_PRIORITY
+        );
+      }
+      return spawned;
     }
 
     function destroyTank(t) {
@@ -8705,12 +8874,28 @@
       getPlayerHeadPosition(playerHeadPos);
       const diff = getCurrentDifficulty();
       const activeTankCap = finalPhaseActive ? diff.finalPhaseMaxTanks : diff.maxTanks;
+      const matchElapsed = GAME_DURATION - timeLeft;
+
+      // Phase 11-2: Hard intentional climax wave at 25s (up to 2 simultaneous tanks within cap)
+      if (
+        gameState === 'PLAYING' &&
+        !hardPeakWaveTriggered &&
+        diff.peakTankWaveTime >= 0 &&
+        diff.peakTankWaveCount > 0 &&
+        matchElapsed >= diff.peakTankWaveTime
+      ) {
+        hardPeakWaveTriggered = true;
+        triggerHardPeakTankWave(activeTankCap, diff.peakTankWaveCount);
+      }
+
+      // Phase 11-2: Easy pauses additional tank spawns while Bomber Drone is present
+      const pauseTankSpawn = diff.pauseTankSpawnDuringDrone && isBomberDronePresent();
 
       for (let i = 0; i < TANK_POOL_SIZE; i++) {
         const t = tanks[i];
 
         if (t.state === 'WAITING' || t.state === 'RESPAWNING') {
-          if (gameState === 'PLAYING' && i < activeTankCap) {
+          if (gameState === 'PLAYING' && i < activeTankCap && !pauseTankSpawn) {
             t.spawnTimer -= dt;
             if (t.spawnTimer <= 0) {
               spawnTankUnit(t);
@@ -9655,12 +9840,25 @@
       return false;
     }
 
+    // Phase 11-2: Bomber Drone presence & difficulty-based spawn eligibility helpers
+    function isBomberDronePresent() {
+      return bomberDrone.state === 'FLYING' || bomberDrone.state === 'CRASHING';
+    }
+
+    function canSpawnBomberDrone(matchElapsed, diff) {
+      if (diff.droneWaitForAttackHeli) {
+        return (matchElapsed >= diff.droneSpawnTime && attackHeli.state === 'GONE') ||
+          matchElapsed >= diff.droneFallbackTime;
+      }
+      return matchElapsed >= diff.droneSpawnTime;
+    }
+
     function updateBomberDrone(dt, nowSec) {
       if (bomberDrone.state === 'GONE') return;
 
       if (bomberDrone.state === 'WAITING') {
         const diff = getCurrentDifficulty();
-        if (gameState === 'PLAYING' && (GAME_DURATION - timeLeft) >= diff.droneSpawnTime) {
+        if (gameState === 'PLAYING' && canSpawnBomberDrone(GAME_DURATION - timeLeft, diff)) {
           bomberDrone.state = 'FLYING';
           bomberDrone.patrolAngle = (Math.random() < 0.5 ? 0 : Math.PI);
           bomberDrone.flightTime = 0;
