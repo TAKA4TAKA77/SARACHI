@@ -105,7 +105,7 @@
       <button id="vr-button" disabled>VR CHECKING...</button>
       <button id="reset-button" type="button">リセット (R)</button>
     </div>
-    <div id="hint">ドラッグで見回す ／ クリックで開始・ライフル発射（8%未満・右クリックでパンチ） ／ 100%押し→離しで貯め撃ち（VRはトリガー） ／ Spaceで両拳叩きつけ（1回限り） ／ Shift長押しでバリア（VRは両拳12cm以内） ／ Rキーでリセット</div>
+    <div id="hint">ドラッグで見回す ／ タイトル: クリック・1〜3/←→で難易度選択・Enter/クリックで開始 ／ Eキー(右)・左クリック: ライフル（8%未満・右クリックでパンチ） ／ Qキー(左)長押し→離し: 100%貯め撃ち ／ Space: 両拳叩きつけ ／ Shift: バリア ／ R: リセット</div>
   </div>
 
   <script type="module">
@@ -207,8 +207,7 @@
     const HELI_HIT_RADIUS = 0.068;       // Swat collision sphere radius
     const HELI_FIST_MIN_SPEED = 0.72;    // Minimum fist speed (m/s) required to swat down
     const HELI_BEAM_GAUGE_BONUS = 25;    // +25% beam gauge on crash explosion
-    const HELI_RESPAWN_DELAY = 12.0;     // 12s respawn wait after crash
-    const HELI_MAX_RESPAWNS = 2;         // At most 2 respawns per 45s session
+    const HELI_RESPAWN_DELAY = 15.0;     // Phase 9-1(a): 15.0s respawn wait after crash (respawn cap removed)
     const HELI_CRASH_MAX_TIME = 1.8;     // Failsafe detonation timeout if knocked off table edge
     const HELI_HOVER_INTERVAL_MIN = 4.2; // Seconds between hover stops
     const HELI_HOVER_INTERVAL_MAX = 6.8;
@@ -234,6 +233,7 @@
     const MISSILE_PARRY_HIT_RADIUS = 0.088;      // Generous parry sphere radius
     const MISSILE_PARRY_MIN_RETURN_SPEED = 2.4;  // Fast snap return speed after parry
     const MISSILE_PARRY_MAX_RETURN_SPEED = 4.2;
+    const MISSILE_PARRY_GAUGE_BONUS = 8;         // Phase 9-1(b): +8% beam gauge reward on successful missile parry
     const MISSILE_HEAD_HIT_RADIUS = 0.25;        // Hit if passing within 0.25m of player head
     const MISSILE_HEAD_DAMAGE_GAUGE = 15;        // -15% beam gauge penalty on hit
     const MISSILE_BLAST_RADIUS = CELL_SIZE * 0.8;// ~0.8 cell blast radius on impact
@@ -247,9 +247,9 @@
     const FUEL_TANK_BLAST_RADIUS = CELL_SIZE * 0.8; // ~0.8 cell blast radius
     const FUEL_TANK_PRICE = 120;                 // 億円 added on detonation
 
-    // Ground Tank configuration (Phase 5: up to 2 tanks patrolling roads, slow heavy shell every 4s)
-    const MAX_TANKS = 2;                         // Max 2 active ground tanks on roads
-    const TANK_SPAWN_DELAYS = [3.5, 9.5];        // Staggered initial entry delays (s)
+    // Ground Tank configuration (Phase 5 + Phase 9 difficulty scaling)
+    const MAX_TANKS = 2;                         // Normal difficulty base max simultaneous ground tanks
+    const TANK_SPAWN_DELAYS = [3.5, 9.5, 13.5];  // Staggered initial entry delays (s; 3rd slot used from start on HARD)
     const TANK_RESPAWN_DELAY = 10.0;             // Respawn wait after a tank is destroyed
     const TANK_SPEED = 0.056;                    // Road patrol speed (m/s)
     const TANK_MAX_HP = 2;                       // 2-hit durability (fist, rifle, or explosion)
@@ -419,6 +419,106 @@
     const BARRIER_REFLECT_FLASH_DURATION = 0.35; // Shield flash pulse duration on giant orb reflection (s)
     const BARRIER_SLAM_GRACE_TIME = 0.25;        // Post-barrier grace window preventing accidental finisher slam (s)
     const FINISHER_MIN_HAND_SEPARATION = 0.16;   // Minimum dual-fist separation for Finisher Slam (> 12cm barrier)
+
+    // Phase 9-1(c): Late-Game Gauge Relief Valve (<= 15% standing normal buildings -> 100% cap, +3.0%/s)
+    const RELIEF_VALVE_BUILDING_RATIO = 0.15;    // Standing normal building ratio threshold (Tower excluded)
+    const RELIEF_VALVE_RECOVERY_CAP = 100.0;     // Passive recovery cap (%) while relief valve is active
+    const RELIEF_VALVE_RECOVERY_RATE = 3.0;      // Passive recovery speed (% / s) while relief valve is active
+
+    // Phase 9-2: 3-Tier Difficulty Configuration (Easy / Normal / Hard)
+    const DIFFICULTY_EASY_MISSILE_INTERVAL = 3.8;      // Attack Heli missile interval on Easy (s)
+    const DIFFICULTY_EASY_RUSH_MISSILE_INTERVAL = 3.0; // Final Phase / RUSH missile interval on Easy (s)
+    const DIFFICULTY_EASY_MAX_TANKS = 1;               // Max simultaneous ground tanks on Easy
+    const DIFFICULTY_EASY_FINAL_MAX_TANKS = 1;         // Max simultaneous ground tanks in Final Phase on Easy
+    const DIFFICULTY_EASY_GAUGE_MULT = 1.3;            // Active gauge gain multiplier on Easy
+    const DIFFICULTY_EASY_SCORE_MULT = 0.8;            // Total damage score multiplier on Easy
+    const DIFFICULTY_EASY_DRONE_SPAWN_TIME = DRONE_SPAWN_TIME;
+
+    const DIFFICULTY_NORMAL_MISSILE_INTERVAL = MISSILE_FIRE_INTERVAL;       // 3.0s
+    const DIFFICULTY_NORMAL_RUSH_MISSILE_INTERVAL = FINAL_PHASE_MISSILE_INTERVAL; // 2.2s
+    const DIFFICULTY_NORMAL_MAX_TANKS = MAX_TANKS;                          // 2
+    const DIFFICULTY_NORMAL_FINAL_MAX_TANKS = FINAL_PHASE_MAX_TANKS;        // 3
+    const DIFFICULTY_NORMAL_GAUGE_MULT = 1.0;                               // 1.0x
+    const DIFFICULTY_NORMAL_SCORE_MULT = 1.0;                               // 1.0x
+    const DIFFICULTY_NORMAL_DRONE_SPAWN_TIME = DRONE_SPAWN_TIME;            // 25.0s
+
+    const DIFFICULTY_HARD_MISSILE_INTERVAL = 2.4;      // Attack Heli missile interval on Hard (s)
+    const DIFFICULTY_HARD_RUSH_MISSILE_INTERVAL = 1.9; // Final Phase / RUSH missile interval on Hard (s)
+    const DIFFICULTY_HARD_MAX_TANKS = 3;               // Max simultaneous ground tanks from start on Hard
+    const DIFFICULTY_HARD_FINAL_MAX_TANKS = 3;         // Max simultaneous ground tanks in Final Phase on Hard
+    const DIFFICULTY_HARD_GAUGE_MULT = 0.8;            // Active gauge gain multiplier on Hard
+    const DIFFICULTY_HARD_SCORE_MULT = 1.5;            // Total damage score multiplier on Hard
+    const DIFFICULTY_HARD_DRONE_SPAWN_TIME = 20.0;     // Bomber Drone spawn time on Hard (s)
+
+    const DIFFICULTY_DEFAULT_INDEX = 1;                // Default: ふつう (0: やさしい, 1: ふつう, 2: むずかしい)
+    const DIFFICULTY_PRESETS = [
+      {
+        id: 'easy',
+        label: 'やさしい',
+        enLabel: 'EASY',
+        color: '#5effa8',
+        glow: 'rgba(60, 235, 145, 0.88)',
+        border: 'rgba(94, 255, 168, 0.94)',
+        bg: 'rgba(10, 42, 28, 0.92)',
+        missileInterval: DIFFICULTY_EASY_MISSILE_INTERVAL,
+        rushMissileInterval: DIFFICULTY_EASY_RUSH_MISSILE_INTERVAL,
+        maxTanks: DIFFICULTY_EASY_MAX_TANKS,
+        finalPhaseMaxTanks: DIFFICULTY_EASY_FINAL_MAX_TANKS,
+        gaugeMult: DIFFICULTY_EASY_GAUGE_MULT,
+        scoreMult: DIFFICULTY_EASY_SCORE_MULT,
+        droneSpawnTime: DIFFICULTY_EASY_DRONE_SPAWN_TIME
+      },
+      {
+        id: 'normal',
+        label: 'ふつう',
+        enLabel: 'NORMAL',
+        color: '#6ecbff',
+        glow: 'rgba(80, 190, 255, 0.88)',
+        border: 'rgba(110, 203, 255, 0.94)',
+        bg: 'rgba(12, 30, 52, 0.92)',
+        missileInterval: DIFFICULTY_NORMAL_MISSILE_INTERVAL,
+        rushMissileInterval: DIFFICULTY_NORMAL_RUSH_MISSILE_INTERVAL,
+        maxTanks: DIFFICULTY_NORMAL_MAX_TANKS,
+        finalPhaseMaxTanks: DIFFICULTY_NORMAL_FINAL_MAX_TANKS,
+        gaugeMult: DIFFICULTY_NORMAL_GAUGE_MULT,
+        scoreMult: DIFFICULTY_NORMAL_SCORE_MULT,
+        droneSpawnTime: DIFFICULTY_NORMAL_DRONE_SPAWN_TIME
+      },
+      {
+        id: 'hard',
+        label: 'むずかしい',
+        enLabel: 'HARD',
+        color: '#ff6655',
+        glow: 'rgba(255, 80, 55, 0.90)',
+        border: 'rgba(255, 110, 90, 0.94)',
+        bg: 'rgba(48, 14, 14, 0.92)',
+        missileInterval: DIFFICULTY_HARD_MISSILE_INTERVAL,
+        rushMissileInterval: DIFFICULTY_HARD_RUSH_MISSILE_INTERVAL,
+        maxTanks: DIFFICULTY_HARD_MAX_TANKS,
+        finalPhaseMaxTanks: DIFFICULTY_HARD_FINAL_MAX_TANKS,
+        gaugeMult: DIFFICULTY_HARD_GAUGE_MULT,
+        scoreMult: DIFFICULTY_HARD_SCORE_MULT,
+        droneSpawnTime: DIFFICULTY_HARD_DRONE_SPAWN_TIME
+      }
+    ];
+
+    // Phase 9-2: Title HUD Difficulty Button Layout (HUD Canvas 1024x512 coordinates) & VR Selector
+    const HUD_DIFF_BTN_Y = 202;
+    const HUD_DIFF_BTN_W = 248;
+    const HUD_DIFF_BTN_H = 88;
+    const HUD_DIFF_BTN_GAP = 26;
+    const HUD_DIFF_BTN_START_X = (1024 - (HUD_DIFF_BTN_W * 3 + HUD_DIFF_BTN_GAP * 2)) * 0.5; // 114px
+    const VR_TITLE_POINTER_LENGTH = 2.4;               // Title screen VR laser pointer length (m)
+    const VR_STICK_SELECT_THRESHOLD = 0.55;            // VR thumbstick horizontal threshold for difficulty step
+    const VR_STICK_RELEASE_THRESHOLD = 0.25;           // VR thumbstick release deadzone hysteresis
+
+    // Phase 9-3: Left/Right Hand Weapon Role Trim Colors & Desktop Keys
+    const FIST_RIGHT_TRIM_IDLE_HEX = 0xa838cc;         // Right hand (Beam Rifle): purple-magenta base trim
+    const FIST_RIGHT_TRIM_FLASH_HEX = 0xffc6ff;        // Right hand: bright magenta-white firing flash
+    const FIST_RIGHT_TRIM_LOCKED_HEX = 0x451a58;       // Right hand: dimmed violet while left hand is charging
+    const FIST_LEFT_TRIM_IDLE_HEX = 0x5ea8d8;          // Left hand (Charge Shot): cool blue-white base trim
+    const DESKTOP_RIFLE_KEY_CODE = 'KeyE';             // Desktop right-side key for Beam Rifle
+    const DESKTOP_CHARGE_KEY_CODE = 'KeyQ';            // Desktop left-side key for Charge Shot (hold & release)
 
     // =========================================================================
     // Scene, Camera, Renderer
@@ -3023,6 +3123,25 @@
         osc.start(now);
         osc.stop(now + 0.20);
       }
+
+      // Phase 9-2: Crisp UI tone for difficulty selection on Title screen
+      playUiSelect(diffIndex = 1) {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const baseFreq = 460 + diffIndex * 110;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.32, now + 0.075);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.14, now + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.10);
+        osc.connect(g);
+        g.connect(this.master);
+        osc.start(now);
+        osc.stop(now + 0.11);
+      }
     }
 
     const sound = new SoundEngine();
@@ -3986,9 +4105,40 @@
     let finisherCooldown = 0;
     const finisherOriginTmp = new THREE.Vector3();
 
-    // Phase 7-1: Passive Gauge Recovery state
+    // Phase 7-1 & Phase 9-1(c): Passive Gauge Recovery & Late-Game Relief Valve state
     let lastAttackTime = 0;
     let isPassiveRecovering = false;
+    let isReliefValveActive = false;
+
+    // Phase 9-2: 3-Tier Difficulty state (default: ふつう)
+    let difficultyIndex = DIFFICULTY_DEFAULT_INDEX;
+    let hoveredDifficultyIndex = -1;
+
+    function getCurrentDifficulty() {
+      return DIFFICULTY_PRESETS[difficultyIndex] || DIFFICULTY_PRESETS[DIFFICULTY_DEFAULT_INDEX];
+    }
+
+    function setDifficultyIndex(nextIndex, handRef = null) {
+      const clamped = Math.max(0, Math.min(DIFFICULTY_PRESETS.length - 1, nextIndex));
+      const changed = clamped !== difficultyIndex;
+      difficultyIndex = clamped;
+      sound.playUiSelect(clamped);
+      if (handRef) {
+        pulseHandHaptics(handRef, changed ? 0.48 : 0.25, 36, 0);
+      }
+      hudNeedsRedraw = true;
+    }
+
+    function hitTestHudDifficulty(px, py) {
+      if (py < HUD_DIFF_BTN_Y || py > HUD_DIFF_BTN_Y + HUD_DIFF_BTN_H) return -1;
+      for (let i = 0; i < DIFFICULTY_PRESETS.length; i++) {
+        const bx = HUD_DIFF_BTN_START_X + i * (HUD_DIFF_BTN_W + HUD_DIFF_BTN_GAP);
+        if (px >= bx && px <= bx + HUD_DIFF_BTN_W) {
+          return i;
+        }
+      }
+      return -1;
+    }
 
     // Phase 7-2: Combo state
     let comboCount = 0;
@@ -4029,16 +4179,18 @@
     ];
 
     function addDamageScore(baseAmount) {
-      const mult = rushState.active ? RUSH_DAMAGE_MULT : 1.0;
-      const added = Math.round(baseAmount * mult);
+      const rushMult = rushState.active ? RUSH_DAMAGE_MULT : 1.0;
+      const diffMult = getCurrentDifficulty().scoreMult;
+      const added = Math.round(baseAmount * rushMult * diffMult);
       totalDamage += added;
       return added;
     }
 
     function addBeamGauge(baseAmount) {
       if (baseAmount <= 0 || gameState !== 'PLAYING' || chargeShot.state === 'CHARGING') return 0;
-      const mult = rushState.active ? RUSH_GAUGE_MULT : 1.0;
-      const added = baseAmount * mult;
+      const rushMult = rushState.active ? RUSH_GAUGE_MULT : 1.0;
+      const diffMult = getCurrentDifficulty().gaugeMult;
+      const added = baseAmount * rushMult * diffMult;
       const prevGauge = beamGauge;
       beamGauge = Math.min(100, beamGauge + added);
       if (prevGauge < 100 && beamGauge >= 100 && !beamReadyPlayed) {
@@ -4046,6 +4198,27 @@
         sound.playBeamReady();
       }
       return added;
+    }
+
+    // Phase 9-1(c): Compute ratio of standing normal buildings (Landmark Tower excluded)
+    function getStandingNormalBuildingRatio() {
+      let totalNormal = 0;
+      let standing = 0;
+      for (let i = 0; i < buildings.length; i++) {
+        const bldg = buildings[i];
+        if (bldg.isTower) continue;
+        totalNormal++;
+        let hasStandingBlock = false;
+        for (let k = 0; k < bldg.blocks.length; k++) {
+          const blk = bldg.blocks[k];
+          if (!blk.broken && !blk.detached && !blk.outOfBounds && !blk.vanished) {
+            hasStandingBlock = true;
+            break;
+          }
+        }
+        if (hasStandingBlock) standing++;
+      }
+      return totalNormal > 0 ? (standing / totalNormal) : 0;
     }
 
     // Phase 7-1: Record player offensive action (fist block break / rifle shot / charge start)
@@ -4059,6 +4232,12 @@
     }
 
     function updatePassiveGaugeRecovery(simDt) {
+      const reliefActive = gameState === 'PLAYING' && getStandingNormalBuildingRatio() <= RELIEF_VALVE_BUILDING_RATIO;
+      if (reliefActive !== isReliefValveActive) {
+        isReliefValveActive = reliefActive;
+        hudNeedsRedraw = true;
+      }
+
       if (gameState !== 'PLAYING' || chargeShot.state !== 'IDLE') {
         if (isPassiveRecovering) {
           isPassiveRecovering = false;
@@ -4066,13 +4245,21 @@
         }
         return;
       }
+
+      const recoveryCap = isReliefValveActive ? RELIEF_VALVE_RECOVERY_CAP : PASSIVE_RECOVERY_CAP;
+      const recoveryRate = isReliefValveActive ? RELIEF_VALVE_RECOVERY_RATE : PASSIVE_RECOVERY_RATE;
       const idleElapsed = gameElapsed - lastAttackTime;
-      const canRecover = idleElapsed >= PASSIVE_RECOVERY_DELAY && beamGauge < PASSIVE_RECOVERY_CAP;
+      const canRecover = idleElapsed >= PASSIVE_RECOVERY_DELAY && beamGauge < recoveryCap;
       if (canRecover) {
         const prevRecovering = isPassiveRecovering;
+        const prevGauge = beamGauge;
         isPassiveRecovering = true;
-        beamGauge = Math.min(PASSIVE_RECOVERY_CAP, beamGauge + PASSIVE_RECOVERY_RATE * simDt);
-        if (!prevRecovering || beamGauge >= PASSIVE_RECOVERY_CAP) {
+        beamGauge = Math.min(recoveryCap, beamGauge + recoveryRate * simDt);
+        if (prevGauge < 100 && beamGauge >= 100 && !beamReadyPlayed) {
+          beamReadyPlayed = true;
+          sound.playBeamReady();
+        }
+        if (!prevRecovering || beamGauge >= recoveryCap) {
           hudNeedsRedraw = true;
         }
       } else if (isPassiveRecovering) {
@@ -4124,18 +4311,20 @@
     function triggerFinalPhase() {
       if (finalPhaseActive || gameState !== 'PLAYING') return;
       finalPhaseActive = true;
+      const diff = getCurrentDifficulty();
+      const hasExtraTank = diff.finalPhaseMaxTanks > diff.maxTanks;
       sound.playFinalPhaseWarning();
       hudPulse = Math.max(hudPulse, 0.9);
       hudNeedsRedraw = true;
       showHudPopup(
         'FINAL PHASE',
-        '攻撃激化・戦車増援！ 残り15秒 殲滅せよ!!',
+        hasExtraTank ? '攻撃激化・戦車増援！ 残り15秒 殲滅せよ!!' : '攻撃激化！ 残り15秒 殲滅せよ!!',
         FINAL_PHASE_POPUP_DURATION,
         '#ff4444',
         'rgba(255, 45, 35, 0.96)',
         2
       );
-      for (let i = MAX_TANKS; i < TANK_POOL_SIZE; i++) {
+      for (let i = diff.maxTanks; i < diff.finalPhaseMaxTanks; i++) {
         const t = tanks[i];
         if (t && (t.state === 'WAITING' || t.state === 'RESPAWNING')) {
           t.spawnTimer = Math.min(t.spawnTimer, FINAL_PHASE_EXTRA_TANK_DELAY);
@@ -4319,6 +4508,7 @@
     };
 
     // Charge Shot state (100% MAX exclusive)
+    let desktopChargeKeyHeld = false;
     const chargeShot = {
       state: 'IDLE',    // 'IDLE' | 'CHARGING' | 'FLYING'
       sourceType: null, // 'vr' | 'desktop'
@@ -4377,11 +4567,14 @@
       const isChargeFlying = gameState === 'PLAYING' && chargeShot.state === 'FLYING';
       const isChargeReady = gameState === 'PLAYING' && beamGauge >= 100 && chargeShot.state === 'IDLE';
       const isRifleFlash = gameState === 'PLAYING' && beamRifle.flashTimer > 0;
-      const isRifleReady = gameState === 'PLAYING' && beamGauge >= RIFLE_GAUGE_COST && beamGauge < 100 && chargeShot.state === 'IDLE';
+      const isRifleReady = gameState === 'PLAYING' && beamGauge >= RIFLE_GAUGE_COST && chargeShot.state === 'IDLE';
       const isChargeTheme = isChargeReady || isChargeCharging || isChargeFlying;
       const isRushActive = gameState === 'PLAYING' && rushState.active;
       const isFinalPhase = gameState === 'PLAYING' && finalPhaseActive;
       const isPassiveRec = gameState === 'PLAYING' && isPassiveRecovering && !isChargeTheme && !isRifleFlash;
+      const activeRecCap = isReliefValveActive ? RELIEF_VALVE_RECOVERY_CAP : PASSIVE_RECOVERY_CAP;
+      const activeRecRate = isReliefValveActive ? RELIEF_VALVE_RECOVERY_RATE : PASSIVE_RECOVERY_RATE;
+      const diff = getCurrentDifficulty();
 
       // Sleek semi-transparent dark digital panel
       drawRoundRect(ctx, 16, 16, W - 32, H - 32, 26);
@@ -4418,24 +4611,71 @@
 
       if (gameState === 'TITLE') {
         ctx.fillStyle = '#ffd56a';
-        ctx.font = '900 112px "Segoe UI", system-ui, sans-serif';
+        ctx.font = '900 88px "Segoe UI", system-ui, sans-serif';
         ctx.shadowColor = 'rgba(255, 160, 40, 0.65)';
-        ctx.shadowBlur = 24;
-        ctx.fillText('SARACHI', W * 0.5, 150);
+        ctx.shadowBlur = 22;
+        ctx.fillText('SARACHI', W * 0.5, 92);
         ctx.shadowBlur = 0;
 
         ctx.fillStyle = '#9bb2d8';
-        ctx.font = '700 34px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('— 更地 —   KAIJU SWEEP VR', W * 0.5, 232);
+        ctx.font = '700 26px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('— 更地 —   KAIJU SWEEP VR', W * 0.5, 148);
+
+        ctx.fillStyle = 'rgba(175, 200, 235, 0.85)';
+        ctx.font = '600 17px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('難易度を選択（VR: ポインター＋トリガー／スティック左右  ｜  PC: クリック／1〜3・←→）', W * 0.5, 184);
+
+        // Phase 9-2: 3-Tier Difficulty Selector Buttons
+        for (let i = 0; i < DIFFICULTY_PRESETS.length; i++) {
+          const p = DIFFICULTY_PRESETS[i];
+          const bx = HUD_DIFF_BTN_START_X + i * (HUD_DIFF_BTN_W + HUD_DIFF_BTN_GAP);
+          const by = HUD_DIFF_BTN_Y;
+          const isSelected = i === difficultyIndex;
+          const isHovered = i === hoveredDifficultyIndex;
+
+          ctx.save();
+          drawRoundRect(ctx, bx, by, HUD_DIFF_BTN_W, HUD_DIFF_BTN_H, 16);
+          ctx.fillStyle = isSelected ? p.bg : (isHovered ? 'rgba(24, 34, 56, 0.90)' : 'rgba(10, 14, 26, 0.82)');
+          ctx.fill();
+          ctx.lineWidth = isSelected ? 4 : (isHovered ? 2.5 : 2);
+          ctx.strokeStyle = isSelected ? p.border : (isHovered ? p.color : 'rgba(120, 150, 195, 0.36)');
+          if (isSelected) {
+            ctx.shadowColor = p.glow;
+            ctx.shadowBlur = 18;
+          }
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+
+          const cx = bx + HUD_DIFF_BTN_W * 0.5;
+          ctx.fillStyle = isSelected ? p.color : (isHovered ? '#eef5ff' : '#b7c7e2');
+          ctx.font = '900 30px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText(isSelected ? `▶ ${p.label} ◀` : p.label, cx, by + 32);
+
+          ctx.fillStyle = isSelected ? '#eef6ff' : 'rgba(165, 185, 220, 0.78)';
+          ctx.font = '700 16px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText(`スコア×${p.scoreMult.toFixed(1)} ／ ゲージ×${p.gaugeMult.toFixed(1)}`, cx, by + 66);
+          ctx.restore();
+        }
+
+        const tankSummary = diff.finalPhaseMaxTanks > diff.maxTanks
+          ? `戦車最大${diff.maxTanks}→終盤${diff.finalPhaseMaxTanks}`
+          : `戦車最大${diff.maxTanks}`;
+        ctx.fillStyle = diff.color;
+        ctx.font = '700 19px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText(
+          `${diff.label}：ミサイル${diff.missileInterval.toFixed(1)}s（終盤/RUSH ${diff.rushMissileInterval.toFixed(1)}s） ／ ${tankSummary} ／ ドローン${diff.droneSpawnTime.toFixed(0)}s`,
+          W * 0.5,
+          316
+        );
 
         const blink = 0.6 + 0.4 * Math.sin(nowSec * 4.2);
         ctx.fillStyle = `rgba(255, 245, 210, ${blink.toFixed(2)})`;
-        ctx.font = '800 46px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('トリガーで開始', W * 0.5, 342);
+        ctx.font = '800 42px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('トリガーで開始', W * 0.5, 376);
 
-        ctx.fillStyle = 'rgba(175, 195, 230, 0.82)';
-        ctx.font = '500 22px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('両腕で街を薙ぎ払い、単発ビームライフル＆100%貯め撃ちで街を更地に！ 45秒タイムアタック', W * 0.5, 420);
+        ctx.fillStyle = 'rgba(195, 212, 242, 0.90)';
+        ctx.font = '700 21px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('右: ライフル（8%消費） ／ 左: 貯め撃ち（100%長押し→離し） ／ 45秒タイムアタック', W * 0.5, 438);
       } else if (gameState === 'PLAYING') {
         // Vertical dividers in upper telemetry band (Time | Damage | Combo)
         ctx.strokeStyle = 'rgba(130, 165, 220, 0.28)';
@@ -4680,22 +4920,27 @@
 
         // Gauge header row
         ctx.textAlign = 'left';
-        if (isChargeTheme) {
+        if (isPassiveRec) {
+          ctx.fillStyle = isReliefValveActive ? '#7cffb8' : '#6effd8';
+          ctx.font = '800 21px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          const recLabel = isReliefValveActive ? '救済回復中' : '自動回復中';
+          ctx.fillText(`BEAM GAUGE  ↻ ${recLabel} (+${activeRecRate.toFixed(1)}%/s・上限${activeRecCap}%)`, barX, 384);
+        } else if (isReliefValveActive && !isChargeTheme) {
+          ctx.fillStyle = '#7cffb8';
+          ctx.font = '800 21px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText(`BEAM GAUGE  ★救済開放 (+${activeRecRate.toFixed(1)}%/s・上限${activeRecCap}%)`, barX, 384);
+        } else if (isChargeTheme) {
           ctx.fillStyle = '#9beeff';
-          ctx.font = '800 23px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText('BEAM GAUGE', barX, 384);
-        } else if (isPassiveRec) {
-          ctx.fillStyle = '#6effd8';
-          ctx.font = '800 22px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
-          ctx.fillText(`BEAM GAUGE  ↻ 自動回復中 (+${PASSIVE_RECOVERY_RATE.toFixed(1)}%/s・上限${PASSIVE_RECOVERY_CAP}%)`, barX, 384);
+          ctx.font = '800 22px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText('BEAM GAUGE（右: ライフル／左: 貯め撃ち）', barX, 384);
         } else if (isRushActive) {
           ctx.fillStyle = '#ffe170';
-          ctx.font = '800 22px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
-          ctx.fillText(`BEAM GAUGE（獲得×2／ライフル1発${RIFLE_GAUGE_COST}%）`, barX, 384);
+          ctx.font = '800 21px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText('BEAM GAUGE ×2（右: ライフル／左: 貯め撃ち）', barX, 384);
         } else {
           ctx.fillStyle = (isRifleFlash || isRifleReady) ? '#ff99ff' : '#9ab4e2';
-          ctx.font = '800 22px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
-          ctx.fillText(`BEAM GAUGE（ビームライフル：1発${RIFLE_GAUGE_COST}%）`, barX, 384);
+          ctx.font = '800 21px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText('BEAM GAUGE（右: ライフル／左: 貯め撃ち）', barX, 384);
         }
 
         ctx.textAlign = 'right';
@@ -4704,8 +4949,8 @@
           ctx.fillStyle = `rgba(215, 250, 255, ${flash.toFixed(2)})`;
           ctx.shadowColor = 'rgba(60, 210, 255, 0.95)';
           ctx.shadowBlur = 18;
-          ctx.font = '900 24px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
-          ctx.fillText('⚡ チャージ中... 離して発射！（ミサイル被弾で解除）', barX + barW, 384);
+          ctx.font = '900 23px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText('⚡ 左チャージ中... 離して発射！（被弾で解除）', barX + barW, 384);
           ctx.shadowBlur = 0;
         } else if (isChargeFlying) {
           const flash = 0.75 + 0.25 * Math.sin(nowSec * 30.0);
@@ -4720,15 +4965,15 @@
           ctx.shadowColor = 'rgba(255, 70, 245, 0.95)';
           ctx.shadowBlur = 18;
           ctx.font = '900 26px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText(`⚡ RIFLE SHOT!  ${Math.floor(beamGauge)}%`, barX + barW, 384);
+          ctx.fillText(`⚡ 右ライフル発射!  ${Math.floor(beamGauge)}%`, barX + barW, 384);
           ctx.shadowBlur = 0;
         } else if (isChargeReady) {
           const readyBlink = Math.sin(nowSec * 10.0) > -0.2;
           ctx.fillStyle = readyBlink ? '#ffffff' : '#80e5ff';
           ctx.shadowColor = 'rgba(70, 215, 255, 0.95)';
           ctx.shadowBlur = 20;
-          ctx.font = '900 24px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
-          ctx.fillText('貯め撃ちREADY：トリガーを押して構え、離して発射', barX + barW, 384);
+          ctx.font = '900 22px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText('左: 貯め撃ちREADY（長押し→離し） ／ 右: ライフル可', barX + barW, 384);
           ctx.shadowBlur = 0;
         } else if (isRifleReady) {
           const readyBlink = Math.sin(nowSec * 9.0) > -0.2;
@@ -4737,13 +4982,13 @@
             ? 'rgba(60, 235, 195, 0.85)'
             : (readyBlink ? 'rgba(255, 220, 80, 0.85)' : 'rgba(255, 50, 220, 0.85)');
           ctx.shadowBlur = 16;
-          ctx.font = '900 23px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText(`★ RIFLE READY! トリガーで単発発射  ${Math.floor(beamGauge)}%`, barX + barW, 384);
+          ctx.font = '900 22px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText(`★ 右: ライフルREADY（${RIFLE_GAUGE_COST}%消費）  ${Math.floor(beamGauge)}%`, barX + barW, 384);
           ctx.shadowBlur = 0;
         } else {
           ctx.fillStyle = isPassiveRec ? '#7affdc' : '#b4c9f0';
-          ctx.font = '800 23px "Hiragino Kaku Gothic ProN", "Courier New", monospace';
-          ctx.fillText(`${Math.floor(beamGauge)}%（${RIFLE_GAUGE_COST}%でライフル可）`, barX + barW, 384);
+          ctx.font = '800 22px "Hiragino Kaku Gothic ProN", "Courier New", monospace';
+          ctx.fillText(`${Math.floor(beamGauge)}%（${RIFLE_GAUGE_COST}%で右ライフル可）`, barX + barW, 384);
         }
 
         // Bar background track
@@ -4810,22 +5055,51 @@
           ctx.stroke();
         }
 
-        // Phase 7-1: Distinct 50% passive-recovery cap tick mark & label
-        const capX = barX + barW * (PASSIVE_RECOVERY_CAP / 100);
+        // Phase 7-1 & Phase 9-1(c): Passive-recovery cap marker (50% normal, 100% relief valve) + Phase 9-3 left/right role legend
         ctx.save();
-        ctx.strokeStyle = isPassiveRec ? '#7affdc' : 'rgba(220, 240, 255, 0.88)';
-        ctx.lineWidth = 3;
-        ctx.shadowColor = isPassiveRec ? 'rgba(70, 245, 200, 0.9)' : 'rgba(160, 210, 255, 0.55)';
-        ctx.shadowBlur = isPassiveRec ? 10 : 5;
-        ctx.beginPath();
-        ctx.moveTo(capX, barY - 4);
-        ctx.lineTo(capX, barY + barH + 4);
-        ctx.stroke();
-        ctx.shadowBlur = 0;
-        ctx.textAlign = 'center';
-        ctx.fillStyle = isPassiveRec ? '#7affdc' : 'rgba(190, 218, 245, 0.85)';
-        ctx.font = '800 15px "Segoe UI", sans-serif';
-        ctx.fillText(`${PASSIVE_RECOVERY_CAP}%`, capX, barY + barH + 16);
+        if (isReliefValveActive) {
+          const capX = barX + barW;
+          ctx.strokeStyle = '#7cffb8';
+          ctx.lineWidth = 3.5;
+          ctx.shadowColor = 'rgba(90, 255, 170, 0.92)';
+          ctx.shadowBlur = 12;
+          ctx.beginPath();
+          ctx.moveTo(capX, barY - 4);
+          ctx.lineTo(capX, barY + barH + 4);
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+          ctx.textAlign = 'right';
+          ctx.fillStyle = '#7cffb8';
+          ctx.font = '800 15px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText(`救済回復 上限${RELIEF_VALVE_RECOVERY_CAP}% (+${RELIEF_VALVE_RECOVERY_RATE.toFixed(1)}%/s)`, capX, barY + barH + 16);
+        } else {
+          const capX = barX + barW * (PASSIVE_RECOVERY_CAP / 100);
+          ctx.strokeStyle = isPassiveRec ? '#7affdc' : 'rgba(220, 240, 255, 0.88)';
+          ctx.lineWidth = 3;
+          ctx.shadowColor = isPassiveRec ? 'rgba(70, 245, 200, 0.9)' : 'rgba(160, 210, 255, 0.55)';
+          ctx.shadowBlur = isPassiveRec ? 10 : 5;
+          ctx.beginPath();
+          ctx.moveTo(capX, barY - 4);
+          ctx.lineTo(capX, barY + barH + 4);
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+          ctx.textAlign = 'center';
+          ctx.fillStyle = isPassiveRec ? '#7affdc' : 'rgba(190, 218, 245, 0.85)';
+          ctx.font = '800 15px "Segoe UI", sans-serif';
+          ctx.fillText(`${PASSIVE_RECOVERY_CAP}%`, capX, barY + barH + 16);
+        }
+
+        // Always-visible color-coded Left/Right weapon role legend under the bar
+        ctx.textAlign = 'left';
+        ctx.font = '800 15px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+        ctx.fillStyle = '#f28aff';
+        ctx.fillText('右: ライフル', barX, barY + barH + 16);
+        const rightRoleW = ctx.measureText('右: ライフル').width;
+        ctx.fillStyle = 'rgba(170, 192, 226, 0.72)';
+        ctx.fillText(' ／ ', barX + rightRoleW, barY + barH + 16);
+        const sepW = ctx.measureText(' ／ ').width;
+        ctx.fillStyle = '#80ecff';
+        ctx.fillText('左: 貯め撃ち', barX + rightRoleW + sepW, barY + barH + 16);
         ctx.restore();
 
         // Centered bold status flash inside full bar
@@ -4841,21 +5115,38 @@
           ctx.fillText('CHARGE SHOT READY', barX + barW * 0.5, barY + barH * 0.5 + 1);
         }
       } else {
-        // RESULT state: final damage + Phase 7-4 large Rank (S/A/B/C) + in-memory session personal best
+        // RESULT state: final damage + Phase 7-4 large Rank (S/A/B/C) + Phase 9-2 chosen difficulty + in-memory session personal best
         const rankInfo = evaluateDamageRank(totalDamage);
         const bestRankInfo = evaluateDamageRank(sessionBestDamage);
 
         ctx.fillStyle = '#9bb2d8';
-        ctx.font = '700 30px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('TIME UP  —  最終被害総額', W * 0.5, 76);
+        ctx.font = '700 28px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('TIME UP  —  最終被害総額', W * 0.5, 68);
+
+        // Phase 9-2: Selected Difficulty Pill Badge on Result Screen
+        ctx.save();
+        const dBadgeW = 330;
+        const dBadgeH = 38;
+        const dBadgeCx = 382;
+        const dBadgeCy = 114;
+        drawRoundRect(ctx, dBadgeCx - dBadgeW * 0.5, dBadgeCy - dBadgeH * 0.5, dBadgeW, dBadgeH, 12);
+        ctx.fillStyle = diff.bg;
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = diff.border;
+        ctx.stroke();
+        ctx.fillStyle = diff.color;
+        ctx.font = '800 21px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+        ctx.fillText(`難易度：${diff.label}（スコア×${diff.scoreMult.toFixed(1)}）`, dBadgeCx, dBadgeCy + 1);
+        ctx.restore();
 
         // Left-center: Giant final damage
         const dmgStr = formatDamage(totalDamage);
         ctx.fillStyle = '#ffe382';
         ctx.shadowColor = 'rgba(255, 175, 40, 0.85)';
         ctx.shadowBlur = 32;
-        ctx.font = `900 ${dmgStr.length > 7 ? 98 : 116}px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif`;
-        ctx.fillText(dmgStr, 382, 206);
+        ctx.font = `900 ${dmgStr.length > 7 ? 98 : 114}px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif`;
+        ctx.fillText(dmgStr, 382, 220);
         ctx.shadowBlur = 0;
 
         // Right: Large Rank Emblem (S / A / B / C)
@@ -4950,19 +5241,30 @@
         ctx.restore();
       }
 
-      // Phase 6-2: Subtle top-left indicator for 1-per-play Finishing Move (両拳叩きつけ)
+      // Phase 6-2 & Phase 9-2: Subtle top-left Difficulty Badge + 1-per-play Finishing Move indicator
       if (gameState === 'PLAYING') {
         ctx.save();
-        ctx.textAlign = 'left';
+        drawRoundRect(ctx, 36, 27, 108, 28, 8);
+        ctx.fillStyle = diff.bg;
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = diff.border;
+        ctx.stroke();
+        ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
+        ctx.fillStyle = diff.color;
+        ctx.font = '800 16px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText(diff.label, 90, 41);
+
+        ctx.textAlign = 'left';
         if (finisherUsesLeft > 0) {
           ctx.fillStyle = 'rgba(255, 224, 140, 0.78)';
-          ctx.font = '600 18px "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText(`両拳叩きつけ：残り ${finisherUsesLeft}/${FINISHER_MAX_USES}`, 40, 42);
+          ctx.font = '600 17px "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText(`叩きつけ：${finisherUsesLeft}/${FINISHER_MAX_USES}`, 154, 41);
         } else {
           ctx.fillStyle = 'rgba(135, 150, 180, 0.50)';
-          ctx.font = '600 18px "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText(`両拳叩きつけ：使用済 (0/${FINISHER_MAX_USES})`, 40, 42);
+          ctx.font = '600 17px "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText(`叩きつけ：使用済`, 154, 41);
         }
         ctx.restore();
       }
@@ -5098,42 +5400,186 @@
     // =========================================================================
     const fistTex = createFistTexture();
     const fistMat = new THREE.MeshLambertMaterial({ map: fistTex, color: 0x62707e });
-    const fistTrimMat = new THREE.MeshBasicMaterial({ color: 0xff9933 });
+    // Phase 9-3: Dedicated per-hand trim materials (Right = purple-magenta Rifle, Left = blue-white Charge Shot)
+    const rightFistTrimMat = new THREE.MeshBasicMaterial({ color: FIST_RIGHT_TRIM_IDLE_HEX });
+    const leftFistTrimMat = new THREE.MeshBasicMaterial({ color: FIST_LEFT_TRIM_IDLE_HEX });
 
     // Build a chunky rounded-looking fist using shared geometries
     const fistCoreGeo = new THREE.BoxGeometry(0.105, 0.088, 0.125);
     const fistCapGeo = new THREE.BoxGeometry(0.088, 0.072, 0.142);
     const fistSideGeo = new THREE.BoxGeometry(0.120, 0.072, 0.106);
-    const knuckleGeo = new THREE.BoxGeometry(0.084, 0.014, 0.014);
+    const knuckleGeo = new THREE.BoxGeometry(0.088, 0.016, 0.016);
+    const fistCuffTrimGeo = new THREE.BoxGeometry(0.116, 0.016, 0.018);
 
-    function createKaijuFistMesh() {
+    function createKaijuFistMesh(trimMat = rightFistTrimMat) {
       const group = new THREE.Group();
       const core = new THREE.Mesh(fistCoreGeo, fistMat);
       const cap = new THREE.Mesh(fistCapGeo, fistMat);
       const side = new THREE.Mesh(fistSideGeo, fistMat);
-      const knuckle = new THREE.Mesh(knuckleGeo, fistTrimMat);
-      knuckle.position.set(0, 0.022, -0.068);
-      group.add(core, cap, side, knuckle);
+      const knuckle = new THREE.Mesh(knuckleGeo, trimMat);
+      knuckle.position.set(0, 0.024, -0.068);
+      const cuffTrim = new THREE.Mesh(fistCuffTrimGeo, trimMat);
+      cuffTrim.position.set(0, 0.036, 0.056);
+      group.add(core, cap, side, knuckle, cuffTrim);
+      group.userData.trimMeshes = [knuckle, cuffTrim];
       return group;
+    }
+
+    function getHandRole(hand) {
+      if (!hand) return 'right';
+      if (hand.inputSource && (hand.inputSource.handedness === 'left' || hand.inputSource.handedness === 'right')) {
+        return hand.inputSource.handedness;
+      }
+      return hand.index === 0 ? 'left' : 'right';
+    }
+
+    function syncHandTrimRole(hand) {
+      if (!hand || !hand.mesh || !hand.mesh.userData.trimMeshes) return;
+      const role = getHandRole(hand);
+      const trimMat = role === 'left' ? leftFistTrimMat : rightFistTrimMat;
+      const meshes = hand.mesh.userData.trimMeshes;
+      for (let i = 0; i < meshes.length; i++) {
+        meshes[i].material = trimMat;
+      }
+    }
+
+    // Phase 9-2: Pre-allocated VR Title Screen laser pointer & HUD raycaster (zero per-frame allocations)
+    const vrTitlePointerGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, -0.07),
+      new THREE.Vector3(0, 0, -VR_TITLE_POINTER_LENGTH)
+    ]);
+    const vrTitleRaycaster = new THREE.Raycaster();
+    const vrTitleOriginTmp = new THREE.Vector3();
+    const vrTitleQuatTmp = new THREE.Quaternion();
+    const vrTitleDirTmp = new THREE.Vector3();
+    const vrHudHitsBuf = [];
+
+    function raycastVrControllerToHudDifficulty(hand, outHitDist = null) {
+      if (!hand || !hand.connected) return -1;
+      hand.controller.getWorldPosition(vrTitleOriginTmp);
+      hand.controller.getWorldQuaternion(vrTitleQuatTmp);
+      vrTitleDirTmp.copy(NEG_Z).applyQuaternion(vrTitleQuatTmp).normalize();
+      vrTitleRaycaster.set(vrTitleOriginTmp, vrTitleDirTmp);
+      vrHudHitsBuf.length = 0;
+      vrTitleRaycaster.intersectObject(hudMesh, false, vrHudHitsBuf);
+      if (vrHudHitsBuf.length === 0 || !vrHudHitsBuf[0].uv) return -1;
+      const hit = vrHudHitsBuf[0];
+      if (outHitDist) outHitDist.value = hit.distance;
+      const px = hit.uv.x * hudCanvas.width;
+      const py = (1 - hit.uv.y) * hudCanvas.height;
+      return hitTestHudDifficulty(px, py);
+    }
+
+    function handleVrTitleTrigger(hand) {
+      if (gameState !== 'TITLE') return;
+      const hitIdx = raycastVrControllerToHudDifficulty(hand);
+      if (hitIdx >= 0) {
+        setDifficultyIndex(hitIdx, hand);
+      } else {
+        startGame();
+      }
+    }
+
+    const vrHitDistTmp = { value: VR_TITLE_POINTER_LENGTH };
+
+    function updateVrTitleSelector() {
+      if (gameState !== 'TITLE') {
+        for (let i = 0; i < hands.length; i++) {
+          hands[i].titlePointer.visible = false;
+          hands[i].stickSelectLatch = false;
+        }
+        if (hoveredDifficultyIndex !== -1) {
+          hoveredDifficultyIndex = -1;
+          hudNeedsRedraw = true;
+        }
+        return;
+      }
+
+      let bestHover = -1;
+      for (let i = 0; i < hands.length; i++) {
+        const h = hands[i];
+        if (!h.connected) {
+          h.titlePointer.visible = false;
+          h.stickSelectLatch = false;
+          continue;
+        }
+
+        h.titlePointer.visible = true;
+        vrHitDistTmp.value = VR_TITLE_POINTER_LENGTH;
+        const hitIdx = raycastVrControllerToHudDifficulty(h, vrHitDistTmp);
+        const pointerLen = Math.max(0.15, Math.min(VR_TITLE_POINTER_LENGTH, vrHitDistTmp.value));
+        h.titlePointer.scale.set(1, 1, pointerLen / VR_TITLE_POINTER_LENGTH);
+        if (hitIdx >= 0) {
+          bestHover = hitIdx;
+          h.titlePointerMat.color.set(DIFFICULTY_PRESETS[hitIdx].color);
+          h.titlePointerMat.opacity = 0.95;
+        } else {
+          const role = getHandRole(h);
+          h.titlePointerMat.color.setHex(role === 'left' ? 0x80e8ff : 0xf080ff);
+          h.titlePointerMat.opacity = 0.55;
+        }
+
+        // Also allow VR thumbstick left/right to step difficulty cleanly on Title screen
+        const gp = h.inputSource && h.inputSource.gamepad;
+        if (gp && gp.axes && gp.axes.length > 0) {
+          const ax0 = gp.axes[0] || 0;
+          const ax2 = gp.axes.length >= 3 ? (gp.axes[2] || 0) : 0;
+          const stickX = Math.abs(ax2) >= Math.abs(ax0) ? ax2 : ax0;
+          if (!h.stickSelectLatch) {
+            if (stickX >= VR_STICK_SELECT_THRESHOLD) {
+              h.stickSelectLatch = true;
+              setDifficultyIndex(difficultyIndex + 1, h);
+            } else if (stickX <= -VR_STICK_SELECT_THRESHOLD) {
+              h.stickSelectLatch = true;
+              setDifficultyIndex(difficultyIndex - 1, h);
+            }
+          } else if (Math.abs(stickX) < VR_STICK_RELEASE_THRESHOLD) {
+            h.stickSelectLatch = false;
+          }
+        } else {
+          h.stickSelectLatch = false;
+        }
+      }
+
+      if (bestHover !== hoveredDifficultyIndex) {
+        hoveredDifficultyIndex = bestHover;
+        hudNeedsRedraw = true;
+      }
     }
 
     const hands = [0, 1].map((idx) => {
       const controller = renderer.xr.getController(idx);
-      const mesh = createKaijuFistMesh();
+      const initialTrimMat = idx === 0 ? leftFistTrimMat : rightFistTrimMat;
+      const mesh = createKaijuFistMesh(initialTrimMat);
       mesh.visible = false;
       controller.add(mesh);
+
+      const titlePointerMat = new THREE.LineBasicMaterial({
+        color: idx === 0 ? 0x80e8ff : 0xf080ff,
+        transparent: true,
+        opacity: 0.6
+      });
+      const titlePointer = new THREE.Line(vrTitlePointerGeo, titlePointerMat);
+      titlePointer.visible = false;
+      titlePointer.frustumCulled = false;
+      controller.add(titlePointer);
+
       scene.add(controller);
 
       const hand = {
         index: idx,
         controller,
         mesh,
+        titlePointer,
+        titlePointerMat,
         inputSource: null,
+        handedness: null,
         connected: false,
         triggerHeld: false,
         squeezeHeld: false,
         squeezeHoldTime: 0,
         squeezeTriggered: false,
+        stickSelectLatch: false,
         prevPos: new THREE.Vector3(),
         currPos: new THREE.Vector3(),
         vel: new THREE.Vector3(),
@@ -5146,18 +5592,24 @@
 
       controller.addEventListener('connected', (event) => {
         hand.inputSource = event.data;
+        hand.handedness = getHandRole(hand);
         hand.connected = true;
         hand.mesh.visible = true;
         hand.hasPrev = false;
+        hand.stickSelectLatch = false;
+        syncHandTrimRole(hand);
       });
       controller.addEventListener('disconnected', () => {
         hand.inputSource = null;
+        hand.handedness = null;
         hand.connected = false;
         hand.triggerHeld = false;
         hand.squeezeHeld = false;
         hand.squeezeHoldTime = 0;
         hand.squeezeTriggered = false;
+        hand.stickSelectLatch = false;
         hand.mesh.visible = false;
+        hand.titlePointer.visible = false;
         hand.hasPrev = false;
         hand.slamTimestamp = -999;
         hand.wasInSlamZone = false;
@@ -5171,13 +5623,21 @@
         sound.unlock();
         hand.triggerHeld = true;
         if (gameState === 'PLAYING') {
+          // Phase 9-3: Strict Left/Right weapon split (Right = Beam Rifle only, Left = 100% Charge Shot only; right rifle locked while charging)
           if (!isEnergyAttackBusy() && !isBarrierBlockingActions()) {
-            if (beamGauge >= 100) {
-              startChargeShot('vr', hand);
-            } else if (beamGauge >= RIFLE_GAUGE_COST && beamRifle.cooldown <= 0) {
-              fireBeamRifle('vr', hand);
+            const role = getHandRole(hand);
+            if (role === 'right') {
+              if (beamGauge >= RIFLE_GAUGE_COST && beamRifle.cooldown <= 0) {
+                fireBeamRifle('vr', hand);
+              }
+            } else if (role === 'left') {
+              if (beamGauge >= 100) {
+                startChargeShot('vr', hand);
+              }
             }
           }
+        } else if (gameState === 'TITLE') {
+          handleVrTitleTrigger(hand);
         } else {
           handleTriggerAction();
         }
@@ -5614,6 +6074,7 @@
       chargeShot.sourceType = null;
       chargeShot.hand = null;
       chargeShot.chargeTime = 0;
+      desktopChargeKeyHeld = false;
       chargeGroup.visible = false;
       chargeTailGroup.visible = false;
       chargeLight.visible = false;
@@ -6339,12 +6800,9 @@
       heliGroup.visible = false;
       setHelicopterSearchlightVisible(false);
 
-      if (heli.respawnCount < HELI_MAX_RESPAWNS) {
-        heli.state = 'RESPAWNING';
-        heli.respawnTimer = HELI_RESPAWN_DELAY;
-      } else {
-        heli.state = 'GONE';
-      }
+      // Phase 9-1(a): News Helicopter respawns indefinitely every 15.0s after shootdown
+      heli.state = 'RESPAWNING';
+      heli.respawnTimer = HELI_RESPAWN_DELAY;
     }
 
     function updateHelicopter(dt, nowSec) {
@@ -6817,16 +7275,12 @@
           }
         }
 
-        // Fire 1 missile every ~3.0s (shortened to 2.2s during 更地RUSH or Final Phase; 2.2s lower bound)
+        // Phase 9-2: Difficulty-scaled Attack Heli missile interval (normal vs Final Phase / RUSH)
         if (gameState === 'PLAYING' && attackHeli.entryProgress >= 0.85) {
-          let missileInterval = MISSILE_FIRE_INTERVAL;
-          if (rushState.active) {
-            missileInterval = Math.min(missileInterval, RUSH_MISSILE_FIRE_INTERVAL);
-          }
-          if (finalPhaseActive) {
-            missileInterval = Math.min(missileInterval, FINAL_PHASE_MISSILE_INTERVAL);
-          }
-          missileInterval = Math.max(MIN_MISSILE_FIRE_INTERVAL, missileInterval);
+          const diff = getCurrentDifficulty();
+          const missileInterval = (rushState.active || finalPhaseActive)
+            ? diff.rushMissileInterval
+            : diff.missileInterval;
           if (attackHeli.fireTimer > missileInterval) {
             attackHeli.fireTimer = missileInterval;
           }
@@ -7124,6 +7578,17 @@
         if (handRef) {
           pulseHandHaptics(handRef, 0.96, 115, 0);
         }
+        // Phase 9-1(b): +8% beam gauge reward on successful missile parry (independent of downstream blast damage)
+        const parryGauge = addBeamGauge(MISSILE_PARRY_GAUGE_BONUS);
+        hudNeedsRedraw = true;
+        showHudPopup(
+          'MISSILE PARRY!!',
+          `BEAM GAUGE +${Math.round(parryGauge || MISSILE_PARRY_GAUGE_BONUS)}%`,
+          0.95,
+          '#7ef2ff',
+          'rgba(60, 220, 255, 0.92)',
+          0
+        );
         parriedAny = true;
       }
       return parriedAny;
@@ -7583,10 +8048,11 @@
     }
 
     function resetTanks() {
+      const diff = getCurrentDifficulty();
       for (let i = 0; i < TANK_POOL_SIZE; i++) {
         const t = tanks[i];
         t.state = 'WAITING';
-        t.spawnTimer = i < MAX_TANKS
+        t.spawnTimer = i < diff.maxTanks
           ? TANK_SPAWN_DELAYS[i % TANK_SPAWN_DELAYS.length]
           : FINAL_PHASE_EXTRA_TANK_DELAY;
         t.hp = TANK_MAX_HP;
@@ -7848,7 +8314,8 @@
 
     function updateTanks(dt, nowSec) {
       getPlayerHeadPosition(playerHeadPos);
-      const activeTankCap = finalPhaseActive ? FINAL_PHASE_MAX_TANKS : MAX_TANKS;
+      const diff = getCurrentDifficulty();
+      const activeTankCap = finalPhaseActive ? diff.finalPhaseMaxTanks : diff.maxTanks;
 
       for (let i = 0; i < TANK_POOL_SIZE; i++) {
         const t = tanks[i];
@@ -8798,7 +9265,8 @@
       if (bomberDrone.state === 'GONE') return;
 
       if (bomberDrone.state === 'WAITING') {
-        if (gameState === 'PLAYING' && (GAME_DURATION - timeLeft) >= DRONE_SPAWN_TIME) {
+        const diff = getCurrentDifficulty();
+        if (gameState === 'PLAYING' && (GAME_DURATION - timeLeft) >= diff.droneSpawnTime) {
           bomberDrone.state = 'FLYING';
           bomberDrone.patrolAngle = (Math.random() < 0.5 ? 0 : Math.PI);
           bomberDrone.flightTime = 0;
@@ -9691,10 +10159,12 @@
       beamReadyPlayed = false;
       lastAttackTime = 0;
       isPassiveRecovering = false;
+      isReliefValveActive = false;
       resetCombo();
       finalPhaseActive = false;
       isNewSessionBest = false;
-      fistTrimMat.color.setHex(0xff9933);
+      rightFistTrimMat.color.setHex(FIST_RIGHT_TRIM_IDLE_HEX);
+      leftFistTrimMat.color.setHex(FIST_LEFT_TRIM_IDLE_HEX);
       timeLeft = GAME_DURATION;
       gameElapsed = 0;
       hudPulse = 0;
@@ -9705,11 +10175,13 @@
     function resetToTitle(handRef = null) {
       desktopFist.active = false;
       desktopFist.mesh.visible = false;
+      desktopChargeKeyHeld = false;
       if (isPointerDown) {
         pointerMode = 'cancelled';
       }
       resetCity();
       gameState = 'TITLE';
+      hoveredDifficultyIndex = -1;
       resetHoldProgress = 0;
       resetFlashTimer = 0.75;
       sound.playReset();
@@ -9720,6 +10192,8 @@
     }
 
     function startGame() {
+      hoveredDifficultyIndex = -1;
+      renderer.domElement.style.cursor = '';
       resetCity();
       resetFlashTimer = 0;
       gameState = 'PLAYING';
@@ -10384,8 +10858,7 @@
         isEnergyAttackBusy() ||
         isBarrierBlockingActions() ||
         beamRifle.cooldown > 0 ||
-        beamGauge < RIFLE_GAUGE_COST ||
-        beamGauge >= 100
+        beamGauge < RIFLE_GAUGE_COST
       ) {
         return false;
       }
@@ -10669,18 +11142,27 @@
         beamRifle.flashTimer = Math.max(0, beamRifle.flashTimer - dt);
       }
 
-      // Diegetic cue on kaiju fists: cyan-white for 100% Charge Shot, magenta for Rifle Ready (>= 8%)
-      if (gameState === 'PLAYING' && (chargeShot.state !== 'IDLE' || beamGauge >= 100)) {
-        const freq = chargeShot.state === 'CHARGING' ? 22 : (chargeShot.state === 'FLYING' ? 28 : 10);
-        const pulse = 0.5 + 0.5 * Math.sin(nowSec * freq);
-        fistTrimMat.color.setRGB(0.35 + pulse * 0.65, 0.85 + pulse * 0.15, 1.0);
+      // Phase 9-3: Per-hand diegetic trim colors (Right = purple-magenta Rifle, Left = blue-white Charge Shot)
+      if (gameState === 'PLAYING' && chargeShot.state !== 'IDLE') {
+        rightFistTrimMat.color.setHex(FIST_RIGHT_TRIM_LOCKED_HEX);
       } else if (gameState === 'PLAYING' && beamRifle.flashTimer > 0) {
-        fistTrimMat.color.setRGB(1.0, 0.72, 1.0);
+        rightFistTrimMat.color.setHex(FIST_RIGHT_TRIM_FLASH_HEX);
       } else if (gameState === 'PLAYING' && beamGauge >= RIFLE_GAUGE_COST) {
-        const pulse = 0.5 + 0.5 * Math.sin(nowSec * 7);
-        fistTrimMat.color.setRGB(0.85 + pulse * 0.15, 0.30 + pulse * 0.25, 0.90 + pulse * 0.10);
+        const pulse = 0.5 + 0.5 * Math.sin(nowSec * 7.5);
+        rightFistTrimMat.color.setRGB(0.86 + pulse * 0.14, 0.24 + pulse * 0.28, 0.92 + pulse * 0.08);
       } else {
-        fistTrimMat.color.setHex(0xff9933);
+        rightFistTrimMat.color.setHex(FIST_RIGHT_TRIM_IDLE_HEX);
+      }
+
+      if (gameState === 'PLAYING' && chargeShot.state !== 'IDLE') {
+        const freq = chargeShot.state === 'CHARGING' ? 22 : 28;
+        const pulse = 0.5 + 0.5 * Math.sin(nowSec * freq);
+        leftFistTrimMat.color.setRGB(0.45 + pulse * 0.55, 0.88 + pulse * 0.12, 1.0);
+      } else if (gameState === 'PLAYING' && beamGauge >= 100) {
+        const pulse = 0.5 + 0.5 * Math.sin(nowSec * 10.0);
+        leftFistTrimMat.color.setRGB(0.38 + pulse * 0.62, 0.86 + pulse * 0.14, 1.0);
+      } else {
+        leftFistTrimMat.color.setHex(FIST_LEFT_TRIM_IDLE_HEX);
       }
 
       // Update decaying magenta flash light
@@ -11351,20 +11833,34 @@
     }
 
     // =========================================================================
-    // Desktop Preview Controls (Mouse Drag Look + Click Rifle / Punch / Charge Shot)
+    // Desktop Preview Controls (Mouse Drag Look + Left/Right Weapon Keys + Title Difficulty)
     // =========================================================================
     let isPointerDown = false;
-    let pointerMode = 'none'; // 'none' | 'charge' | 'right_punch' | 'normal' | 'cancelled'
+    let pointerMode = 'none'; // 'none' | 'right_punch' | 'normal' | 'cancelled'
     let lastPtrX = 0;
     let lastPtrY = 0;
     let dragDistance = 0;
 
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
+    const desktopHudHitsBuf = [];
     const punchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(TABLE_Y + 0.11));
     const desktopRifleOrigin = new THREE.Vector3();
     const desktopRifleDir = new THREE.Vector3();
     const desktopRifleTarget = new THREE.Vector3();
+
+    function raycastDesktopToHudDifficulty(clientX, clientY) {
+      ndc.x = (clientX / window.innerWidth) * 2 - 1;
+      ndc.y = -(clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+      desktopHudHitsBuf.length = 0;
+      raycaster.intersectObject(hudMesh, false, desktopHudHitsBuf);
+      if (desktopHudHitsBuf.length === 0 || !desktopHudHitsBuf[0].uv) return -1;
+      const hit = desktopHudHitsBuf[0];
+      const px = hit.uv.x * hudCanvas.width;
+      const py = (1 - hit.uv.y) * hudCanvas.height;
+      return hitTestHudDifficulty(px, py);
+    }
 
     function fireDesktopRifleAt(clientX, clientY) {
       ndc.x = (clientX / window.innerWidth) * 2 - 1;
@@ -11513,17 +12009,23 @@
       lastPtrX = e.clientX;
       lastPtrY = e.clientY;
       dragDistance = 0;
-
-      if (e.button === 0 && gameState === 'PLAYING' && !isEnergyAttackBusy() && !isBarrierBlockingActions() && beamGauge >= 100) {
-        // 100% MAX: press to charge blue-white energy sphere, release to fire toward screen center
-        sound.unlock();
-        startChargeShot('desktop', null);
-        pointerMode = 'charge';
-      }
     });
 
     window.addEventListener('pointermove', (e) => {
-      if (!isPointerDown || renderer.xr.isPresenting) return;
+      if (renderer.xr.isPresenting) return;
+      if (!isPointerDown) {
+        if (gameState === 'TITLE') {
+          const hoverIdx = raycastDesktopToHudDifficulty(e.clientX, e.clientY);
+          if (hoverIdx !== hoveredDifficultyIndex) {
+            hoveredDifficultyIndex = hoverIdx;
+            hudNeedsRedraw = true;
+          }
+          renderer.domElement.style.cursor = hoverIdx >= 0 ? 'pointer' : '';
+        } else if (renderer.domElement.style.cursor) {
+          renderer.domElement.style.cursor = '';
+        }
+        return;
+      }
       const dx = e.clientX - lastPtrX;
       const dy = e.clientY - lastPtrY;
       lastPtrX = e.clientX;
@@ -11541,17 +12043,6 @@
       const mode = pointerMode;
       pointerMode = 'none';
 
-      if (mode === 'charge') {
-        if (chargeShot.state === 'CHARGING' && chargeShot.sourceType === 'desktop') {
-          if (allowClickAction) {
-            releaseChargeShot();
-          } else {
-            cancelChargeShot();
-          }
-        }
-        return;
-      }
-
       if (renderer.xr.isPresenting || mode === 'cancelled' || !allowClickAction) return;
 
       if (dragDistance < 8 && e) {
@@ -11560,12 +12051,19 @@
           if (isBarrierBlockingActions()) return;
           if (mode === 'right_punch') {
             launchDesktopSwipe(e.clientX, e.clientY);
-          } else if (beamGauge >= RIFLE_GAUGE_COST && beamGauge < 100 && !isEnergyAttackBusy()) {
-            // Phase 5 Desktop: Click fires single-shot Beam Rifle when >= 8% gauge
+          } else if (beamGauge >= RIFLE_GAUGE_COST && !isEnergyAttackBusy()) {
+            // Phase 9-3 Desktop: Left-click aims & fires right-hand Beam Rifle (blocked while charging via Q)
             fireDesktopRifleAt(e.clientX, e.clientY);
           } else if (beamGauge < RIFLE_GAUGE_COST) {
             // Below 8% gauge: Left-click punches so player can smash blocks to charge gauge
             launchDesktopSwipe(e.clientX, e.clientY);
+          }
+        } else if (gameState === 'TITLE') {
+          const hitIdx = raycastDesktopToHudDifficulty(e.clientX, e.clientY);
+          if (hitIdx >= 0) {
+            setDifficultyIndex(hitIdx, null);
+          } else {
+            handleTriggerAction();
           }
         } else {
           handleTriggerAction();
@@ -11577,6 +12075,10 @@
     window.addEventListener('pointercancel', () => releaseDesktopPointer(null, false));
     window.addEventListener('blur', () => {
       barrier.desktopHeld = false;
+      desktopChargeKeyHeld = false;
+      if (chargeShot.state === 'CHARGING' && chargeShot.sourceType === 'desktop') {
+        cancelChargeShot();
+      }
       releaseDesktopPointer(null, false);
     });
 
@@ -11595,28 +12097,88 @@
       if (e.key === 'r' || e.key === 'R') {
         sound.unlock();
         resetToTitle(null);
-      } else if ((e.key === 'Shift' || e.code === 'KeyB') && !renderer.xr.isPresenting && gameState === 'PLAYING') {
-        sound.unlock();
-        barrier.desktopHeld = true;
-      } else if (e.code === 'Space' && !renderer.xr.isPresenting && gameState === 'PLAYING') {
-        e.preventDefault();
-        if (isBarrierBlockingActions()) return;
-        sound.unlock();
-        // Desktop preview shortcut for Phase 6-2 Dual-Fist Finisher Slam
-        ndc.set(0, 0);
-        raycaster.setFromCamera(ndc, camera);
-        const slamTarget = new THREE.Vector3(0, TABLE_Y, TABLE_CENTER_Z);
-        if (raycaster.ray.intersectPlane(punchPlane, slamTarget)) {
-          slamTarget.x = Math.max(-TABLE_HALF, Math.min(TABLE_HALF, slamTarget.x));
-          slamTarget.z = Math.max(TABLE_CENTER_Z - TABLE_HALF, Math.min(TABLE_CENTER_Z + TABLE_HALF, slamTarget.z));
-          slamTarget.y = TABLE_Y;
+        return;
+      }
+
+      if (renderer.xr.isPresenting) return;
+
+      // Phase 9-2: Desktop Title screen difficulty selection & start keys
+      if (gameState === 'TITLE') {
+        if (e.code === 'Digit1' || e.code === 'Numpad1') {
+          sound.unlock();
+          setDifficultyIndex(0, null);
+        } else if (e.code === 'Digit2' || e.code === 'Numpad2') {
+          sound.unlock();
+          setDifficultyIndex(1, null);
+        } else if (e.code === 'Digit3' || e.code === 'Numpad3') {
+          sound.unlock();
+          setDifficultyIndex(2, null);
+        } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+          sound.unlock();
+          setDifficultyIndex(difficultyIndex - 1, null);
+        } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          sound.unlock();
+          setDifficultyIndex(difficultyIndex + 1, null);
+        } else if (e.code === 'Enter' || e.code === 'Space') {
+          e.preventDefault();
+          sound.unlock();
+          startGame();
         }
-        tryTriggerFinisherSlam(slamTarget);
+        return;
+      }
+
+      if (gameState === 'RESULT') {
+        if (e.code === 'Enter' || e.code === 'Space') {
+          e.preventDefault();
+          sound.unlock();
+          handleTriggerAction();
+        }
+        return;
+      }
+
+      // Phase 9-3: Desktop left/right weapon role keys during PLAYING
+      if (gameState === 'PLAYING') {
+        if (e.code === DESKTOP_RIFLE_KEY_CODE) {
+          // Right-side key (E): Beam Rifle only (blocked during charge)
+          if (!isEnergyAttackBusy() && !isBarrierBlockingActions() && beamGauge >= RIFLE_GAUGE_COST && beamRifle.cooldown <= 0) {
+            sound.unlock();
+            fireDesktopRifleAt(window.innerWidth * 0.5, window.innerHeight * 0.5);
+          }
+        } else if (e.code === DESKTOP_CHARGE_KEY_CODE) {
+          // Left-side key (Q): 100% Charge Shot only (hold to charge, release to fire; cannot fire rifle)
+          if (!isEnergyAttackBusy() && !isBarrierBlockingActions() && beamGauge >= 100) {
+            sound.unlock();
+            desktopChargeKeyHeld = true;
+            startChargeShot('desktop', null);
+          }
+        } else if (e.key === 'Shift' || e.code === 'KeyB') {
+          sound.unlock();
+          barrier.desktopHeld = true;
+        } else if (e.code === 'Space') {
+          e.preventDefault();
+          if (isBarrierBlockingActions()) return;
+          sound.unlock();
+          // Desktop preview shortcut for Phase 6-2 Dual-Fist Finisher Slam
+          ndc.set(0, 0);
+          raycaster.setFromCamera(ndc, camera);
+          const slamTarget = new THREE.Vector3(0, TABLE_Y, TABLE_CENTER_Z);
+          if (raycaster.ray.intersectPlane(punchPlane, slamTarget)) {
+            slamTarget.x = Math.max(-TABLE_HALF, Math.min(TABLE_HALF, slamTarget.x));
+            slamTarget.z = Math.max(TABLE_CENTER_Z - TABLE_HALF, Math.min(TABLE_CENTER_Z + TABLE_HALF, slamTarget.z));
+            slamTarget.y = TABLE_Y;
+          }
+          tryTriggerFinisherSlam(slamTarget);
+        }
       }
     });
 
     window.addEventListener('keyup', (e) => {
-      if (e.key === 'Shift' || e.code === 'KeyB') {
+      if (e.code === DESKTOP_CHARGE_KEY_CODE) {
+        desktopChargeKeyHeld = false;
+        if (chargeShot.state === 'CHARGING' && chargeShot.sourceType === 'desktop') {
+          releaseChargeShot();
+        }
+      } else if (e.key === 'Shift' || e.code === 'KeyB') {
         barrier.desktopHeld = false;
       }
     });
@@ -11673,7 +12235,10 @@
                 h.squeezeHeld = false;
                 h.squeezeHoldTime = 0;
                 h.squeezeTriggered = false;
+                h.stickSelectLatch = false;
+                h.titlePointer.visible = false;
               });
+              hoveredDifficultyIndex = -1;
               resetHoldProgress = 0;
               hudNeedsRedraw = true;
               vrButton.textContent = 'ENTER VR';
@@ -11865,6 +12430,9 @@
           }
         }
 
+        // Phase 9-2: Update VR Title Screen laser pointer & thumbstick difficulty selector
+        updateVrTitleSelector();
+
         // Phase 8-3: Update Dual-Hand Energy Barrier before slam/fist checks (blocks attack, parry & slam while active)
         updateBarrier(simDt, rawDt, nowSec);
         const barrierBlocked = isBarrierBlockingActions();
@@ -11932,6 +12500,8 @@
           recentBreakTimes.length = 0;
           finalPhaseActive = false;
           isPassiveRecovering = false;
+          isReliefValveActive = false;
+          desktopChargeKeyHeld = false;
           resetCombo();
           if (totalDamage > sessionBestDamage) {
             sessionBestDamage = totalDamage;
