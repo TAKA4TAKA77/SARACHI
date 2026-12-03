@@ -105,7 +105,7 @@
       <button id="vr-button" disabled>VR CHECKING...</button>
       <button id="reset-button" type="button">リセット (R)</button>
     </div>
-    <div id="hint">ドラッグで見回す ／ クリックで開始・ライフル発射（8%未満・右クリックでパンチ） ／ 100%押し→離しで貯め撃ち（VRはトリガー） ／ Spaceで両拳叩きつけ（1回限り） ／ Rキーでリセット</div>
+    <div id="hint">ドラッグで見回す ／ クリックで開始・ライフル発射（8%未満・右クリックでパンチ） ／ 100%押し→離しで貯め撃ち（VRはトリガー） ／ Spaceで両拳叩きつけ（1回限り） ／ Shift長押しでバリア（VRは両拳12cm以内） ／ Rキーでリセット</div>
   </div>
 
   <script type="module">
@@ -258,7 +258,7 @@
     const TANK_FIRE_INTERVAL = 4.0;              // Fires slow large shell every 4.0s
     const TANK_TELEGRAPH_TIME = 0.55;            // Glowing barrel telegraph before firing
     const TANK_REWARD_DAMAGE = 800;              // +800億円 bonus on destruction
-    const MAX_TANK_SHELLS = 3;                   // Pooled cap of simultaneous tank shells
+    const MAX_TANK_SHELLS = 4;                   // Pooled cap of simultaneous tank shells (supports up to 3 Final Phase tanks)
     const TANK_SHELL_SPEED = 0.56;               // Slower than missile (0.84 m/s), easier to read & parry
     const TANK_SHELL_HEAD_HIT_RADIUS = 0.26;     // Player head hit sphere
     const TANK_SHELL_PARRY_HIT_RADIUS = 0.105;   // Generous parry radius for large shell
@@ -328,6 +328,97 @@
     const TOWER_SHOCKWAVE_FORCE = 2.40;          // Landmark Tower collapse shockwave base force
     const CHARGE_CORRIDOR_FORCE = 2.25;          // Charge Shot corridor blast base force
     const CHARGE_FINAL_FORCE = 3.20;             // Charge Shot final blast base force
+
+    // Phase 7-1: Passive Gauge Recovery (starts 1.5s after last attack action, +2.0%/s up to 50%)
+    const PASSIVE_RECOVERY_DELAY = 1.5;          // Seconds after last attack action before passive recovery begins
+    const PASSIVE_RECOVERY_RATE = 2.0;           // Passive beam gauge gain per second (% / s)
+    const PASSIVE_RECOVERY_CAP = 50.0;           // Maximum beam gauge (%) reachable via passive recovery
+
+    // Phase 7-2: Combo System & RUSH Progress Visualization
+    const COMBO_WINDOW = 1.2;                    // Max seconds between block breaks to keep combo alive
+    const COMBO_MIN_DISPLAY = 2;                 // Minimum consecutive breaks required to display combo on HUD
+    const COMBO_BOUNCE_DECAY = 7.5;              // Combo number bounce animation decay speed (1/s)
+    const COMBO_BOUNCE_SCALE = 0.42;             // Peak scale boost on combo increment
+    const COMBO_BOUNCE_LIFT_PX = 14;             // Peak upward hop offset in HUD pixels on combo increment
+    const COMBO_PITCH_STEP = 0.04;               // Pitch multiplier increment per combo step above 1
+    const COMBO_PITCH_MAX_MULT = 1.68;           // Upper pitch multiplier cap for destruction sound
+    const COMBO_ACCENT_BASE_FREQ = 330.0;        // Base frequency (Hz) for combo pitch-escalating accent
+    const COMBO_ACCENT_MIN_GAP = 0.055;          // Minimum gap (s) between combo pitch accents
+    const COMBO_HIGH_TIER = 10;                  // Combo count threshold for high-tier hot color
+    const COMBO_MAX_TIER = 20;                   // Combo count threshold for maximum-tier radiant color
+
+    // Phase 7-3: Final Phase Escalation (< 15s remaining)
+    const FINAL_PHASE_TIME = 15.0;               // Remaining seconds threshold to enter Final Phase
+    const FINAL_PHASE_MISSILE_INTERVAL = 2.2;    // Attack Heli missile interval in Final Phase (s)
+    const MIN_MISSILE_FIRE_INTERVAL = 2.2;       // Lower bound on Attack Heli missile interval (even with RUSH overlap)
+    const FINAL_PHASE_MAX_TANKS = 3;             // Max simultaneous ground tanks in Final Phase (up from MAX_TANKS = 2)
+    const TANK_POOL_SIZE = FINAL_PHASE_MAX_TANKS;// Pre-allocated ground tank pool size
+    const FINAL_PHASE_EXTRA_TANK_DELAY = 0.8;    // Entry delay (s) for extra tank unlocked in Final Phase
+    const FINAL_PHASE_POPUP_DURATION = 2.2;      // HUD "FINAL PHASE" popup display duration (s)
+    const FINAL_PHASE_TIMER_BLINK_SPEED = 11.0;  // Red blink angular frequency (rad/s) for remaining time in Final Phase
+
+    // Phase 7-4: Result Rank Evaluation Thresholds (unit: 億円)
+    const RANK_S = 55000;                        // S Rank threshold (億円)
+    const RANK_A = 40000;                        // A Rank threshold (億円)
+    const RANK_B = 25000;                        // B Rank threshold (億円)
+
+    // Phase 8-1: Heavy Bomber Drone (spawns once at ~25s, high altitude, 3 rifle hits or Charge Shot = +2,000億円)
+    const DRONE_SPAWN_TIME = 25.0;               // Appears once at ~25s after game start (no respawn)
+    const DRONE_ALTITUDE = 1.15;                 // Hover height above TABLE_Y (~2.05m world Y, out of fist reach)
+    const DRONE_ALTITUDE_BOB = 0.045;            // Gentle vertical hover bob amplitude (m)
+    const DRONE_CENTER_Z = TABLE_CENTER_Z - 0.22;// Patrol center Z above diorama sky (m)
+    const DRONE_PATROL_RADIUS_X = 0.44;          // Slow patrol X half-span (m)
+    const DRONE_PATROL_RADIUS_Z = 0.16;          // Slow patrol Z half-span (m)
+    const DRONE_PATROL_SPEED = 0.42;             // Slow patrol angular speed (rad/s)
+    const DRONE_ENTRY_DURATION = 1.6;            // Smooth aerial entry sweep-in duration (s)
+    const DRONE_ENTRY_START_OFFSET_Y = 0.65;     // Initial entry height offset above patrol altitude (m)
+    const DRONE_ENTRY_START_OFFSET_Z = -0.85;    // Initial entry depth offset behind patrol zone (m)
+    const DRONE_HIT_RADIUS = 0.135;              // Large bomber hull hit sphere radius (m)
+    const DRONE_RIFLE_HITS_TO_KILL = 3;          // 3 Beam Rifle hits to shoot down (or 1 Charge Shot direct hit)
+    const DRONE_REWARD_DAMAGE = 2000;            // +2,000億円 damage reward on shootdown
+    const DRONE_CRASH_GRAVITY_MULT = 1.05;       // Gravity multiplier during tumbling crash descent
+    const DRONE_CRASH_MAX_TIME = 2.0;            // Failsafe crash detonation timeout (s)
+    const DRONE_HIT_FLASH_DURATION = 0.18;       // Armor hit emissive flash duration (s)
+    const DRONE_ROTOR_SPIN_SPEED = 26.0;         // Heavy shrouded quad-rotor spin speed (rad/s)
+    const DRONE_DESKTOP_LOCK_RADIUS = 0.18;      // Desktop click rifle convergence lock radius (m)
+
+    // Phase 8-2: Bomber Drone Giant Parabolic Orb Attack (fixed 6.0s interval even in Final Phase)
+    const MAX_DRONE_ORBS = 2;                    // Pooled cap of simultaneous giant bomber orbs
+    const DRONE_FIRE_INTERVAL = 6.0;             // Fixed 6.0s attack interval (unchanged in Final Phase & RUSH)
+    const DRONE_FIRST_FIRE_DELAY = 2.2;          // Seconds after drone spawn before first giant orb launch
+    const DRONE_TELEGRAPH_TIME = 1.0;            // ~1.0s pre-fire warning with shadow marker & alarm sound
+    const DRONE_ORB_DIAMETER = 0.35;             // Giant orb diameter (~0.35m)
+    const DRONE_ORB_RADIUS = DRONE_ORB_DIAMETER * 0.5; // Giant orb radius (0.175m)
+    const DRONE_ORB_GRAVITY = -2.2;              // Heavy readable parabolic gravity (m/s^2)
+    const DRONE_ORB_FLIGHT_TIME = 1.65;          // Parabolic flight time from drone to player head vicinity (s)
+    const DRONE_ORB_AIM_JITTER = 0.04;           // Subtle horizontal aim offset near player head (m)
+    const DRONE_ORB_HEAD_HIT_RADIUS = 0.25;      // Headset direct-hit radius (m)
+    const DRONE_ORB_HEAD_DAMAGE_GAUGE = 25;      // -25% beam gauge penalty on direct head hit
+    const DRONE_ORB_SHAKE_DURATION = 0.52;       // Strong screen/HUD shake duration on orb head hit (s)
+    const DRONE_ORB_SHAKE_MULT = 1.85;           // Stronger shake amplitude multiplier vs normal missile
+    const DRONE_ORB_VIGNETTE_DURATION = 0.68;    // Strong red vignette flash duration on orb head hit (s)
+    const DRONE_ORB_BLAST_RADIUS = CELL_SIZE * 1.2; // ~1.2 cells city impact blast radius
+    const DRONE_ORB_BLAST_FORCE = 2.65;          // Enemy city impact blast impulse power
+    const DRONE_ORB_REFLECT_BLAST_FORCE = 3.05;  // Player-reflected city impact blast impulse power
+    const DRONE_ORB_REFLECT_FLIGHT_TIME = 0.62;  // Parabolic drop time into city after barrier reflection (s)
+    const DRONE_ORB_REFLECT_GRAVITY = -4.2;      // Gravity on reflected orb plunging into city (m/s^2)
+    const DRONE_ORB_MAX_AGE = 5.5;               // Failsafe orb lifetime (s)
+    const DRONE_MARKER_ARC_SEGMENTS = 18;        // Pre-allocated telegraph arc vertex count
+
+    // Phase 8-3 & 8-4: Dual-Hand Energy Barrier & Gesture Separation (blocks giant orb only)
+    const BARRIER_HAND_DIST = 0.12;              // Both controllers <= 12cm triggers barrier deployment (m)
+    const BARRIER_MAINTAIN_DIST = 0.15;          // Tracking hysteresis distance while holding barrier (m)
+    const BARRIER_DEPLOY_TIME = 0.25;            // 0.25s shield deployment time
+    const BARRIER_RADIUS = 0.28;                 // ~0.28m circular shield radius
+    const BARRIER_THICKNESS = 0.045;             // Shield plane collision thickness tolerance (m)
+    const BARRIER_FORWARD_OFFSET = 0.14;         // Forward offset in front of both fists' midpoint (m)
+    const BARRIER_DESKTOP_DIST = 0.42;           // Forward shield distance in Desktop preview mode (m)
+    const BARRIER_MAX_DURATION = 3.0;            // Maximum active shield duration (s)
+    const BARRIER_COOLDOWN = 2.0;                // Cooldown after shield ends before redeploy allowed (s)
+    const BARRIER_LOW_TIME_WARN = 0.8;           // Low-duration pulse warning threshold (s)
+    const BARRIER_REFLECT_FLASH_DURATION = 0.35; // Shield flash pulse duration on giant orb reflection (s)
+    const BARRIER_SLAM_GRACE_TIME = 0.25;        // Post-barrier grace window preventing accidental finisher slam (s)
+    const FINISHER_MIN_HAND_SEPARATION = 0.16;   // Minimum dual-fist separation for Finisher Slam (> 12cm barrier)
 
     // =========================================================================
     // Scene, Camera, Renderer
@@ -953,6 +1044,132 @@
       return tex;
     }
 
+    function createBarrierTexture() {
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const cx = size * 0.5;
+      const cy = size * 0.5;
+      const maxR = size * 0.48;
+
+      ctx.clearRect(0, 0, size, size);
+
+      // Soft translucent cyan-blue energy field with brighter rim
+      const grad = ctx.createRadialGradient(cx, cy, maxR * 0.08, cx, cy, maxR);
+      grad.addColorStop(0.0, 'rgba(130, 238, 255, 0.24)');
+      grad.addColorStop(0.58, 'rgba(65, 205, 255, 0.30)');
+      grad.addColorStop(0.84, 'rgba(130, 240, 255, 0.72)');
+      grad.addColorStop(0.95, 'rgba(220, 252, 255, 0.96)');
+      grad.addColorStop(1.0, 'rgba(120, 230, 255, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Clip hexagonal energy lattice inside circular shield
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR * 0.92, 0, Math.PI * 2);
+      ctx.clip();
+
+      ctx.strokeStyle = 'rgba(190, 248, 255, 0.44)';
+      ctx.lineWidth = 1.8;
+      const hexR = 20;
+      const hexW = hexR * Math.sqrt(3);
+      const hexH = hexR * 1.5;
+      for (let row = -2; row <= Math.ceil(size / hexH) + 2; row++) {
+        for (let col = -2; col <= Math.ceil(size / hexW) + 2; col++) {
+          const hx = col * hexW + (row % 2 === 0 ? 0 : hexW * 0.5);
+          const hy = row * hexH;
+          ctx.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (Math.PI / 3) * k - Math.PI / 6;
+            const px = hx + Math.cos(a) * hexR;
+            const py = hy + Math.sin(a) * hexR;
+            if (k === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      // Concentric crisp outer rings
+      ctx.strokeStyle = 'rgba(235, 252, 255, 0.92)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR * 0.91, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(130, 232, 255, 0.65)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR * 0.62, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createShadowMarkerTexture() {
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const cx = size * 0.5;
+      const cy = size * 0.5;
+      const maxR = size * 0.47;
+
+      ctx.clearRect(0, 0, size, size);
+
+      // Dark looming shadow core
+      const shadowGrad = ctx.createRadialGradient(cx, cy, maxR * 0.06, cx, cy, maxR * 0.85);
+      shadowGrad.addColorStop(0.0, 'rgba(8, 2, 4, 0.86)');
+      shadowGrad.addColorStop(0.55, 'rgba(38, 6, 8, 0.62)');
+      shadowGrad.addColorStop(0.85, 'rgba(255, 52, 24, 0.34)');
+      shadowGrad.addColorStop(1.0, 'rgba(255, 40, 20, 0.0)');
+      ctx.fillStyle = shadowGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Pulsing outer crimson-orange warning ring
+      ctx.strokeStyle = 'rgba(255, 72, 34, 0.96)';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR * 0.90, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Inner dashed targeting ring
+      ctx.strokeStyle = 'rgba(255, 205, 86, 0.92)';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([14, 10]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR * 0.56, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 4 directional reticle ticks
+      ctx.strokeStyle = 'rgba(255, 118, 52, 0.95)';
+      ctx.lineWidth = 5;
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * maxR * 0.64, cy + Math.sin(a) * maxR * 0.64);
+        ctx.lineTo(cx + Math.cos(a) * maxR * 0.98, cy + Math.sin(a) * maxR * 0.98);
+        ctx.stroke();
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
     // =========================================================================
     // Diorama Pedestal
     // =========================================================================
@@ -1009,7 +1226,13 @@
         this.lastMetalDeflectTime = 0;
         this.lastTowerCrackTime = 0;
         this.lastCrumbleTime = 0;
+        this.lastComboAccentTime = 0;
         this.chargeNodes = null;
+      }
+
+      getComboPitchMult(combo = 0) {
+        if (combo < COMBO_MIN_DISPLAY) return 1.0;
+        return Math.min(COMBO_PITCH_MAX_MULT, 1.0 + (combo - 1) * COMBO_PITCH_STEP);
       }
 
       unlock() {
@@ -1044,7 +1267,7 @@
         }
       }
 
-      playCrash(intensity = 0.7, isDomino = false) {
+      playCrash(intensity = 0.7, isDomino = false, combo = 0) {
         if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
         const now = this.ctx.currentTime;
         const minGap = isDomino ? 0.055 : 0.038;
@@ -1052,15 +1275,17 @@
         this.lastCrashTime = now;
 
         const power = Math.min(1.0, Math.max(0.18, intensity));
+        const pitchMult = this.getComboPitchMult(combo);
+        const rumblePitchMult = 1.0 + (pitchMult - 1.0) * 0.55;
 
-        // 1. Concrete / glass shatter noise burst
+        // 1. Concrete / glass shatter noise burst (pitch rises subtly with combo)
         const noise = this.ctx.createBufferSource();
         noise.buffer = this.noiseBuffer;
 
         const filter = this.ctx.createBiquadFilter();
         filter.type = 'bandpass';
-        filter.frequency.setValueAtTime((isDomino ? 900 : 1250) + Math.random() * 650, now);
-        filter.frequency.exponentialRampToValueAtTime(260, now + 0.18 + power * 0.14);
+        filter.frequency.setValueAtTime(((isDomino ? 900 : 1250) + Math.random() * 650) * pitchMult, now);
+        filter.frequency.exponentialRampToValueAtTime(260 * pitchMult, now + 0.18 + power * 0.14);
         filter.Q.value = 0.9;
 
         const nGain = this.ctx.createGain();
@@ -1076,12 +1301,12 @@
         const offset = Math.random() * 0.5;
         noise.start(now, offset, 0.36);
 
-        // 2. Deep kaiju-scale low-end rumble
+        // 2. Deep kaiju-scale low-end rumble (slightly pitched up with combo)
         const osc = this.ctx.createOscillator();
         osc.type = 'triangle';
-        const baseFreq = (isDomino ? 66 : 82) + Math.random() * 18;
+        const baseFreq = ((isDomino ? 66 : 82) + Math.random() * 18) * rumblePitchMult;
         osc.frequency.setValueAtTime(baseFreq, now);
-        osc.frequency.exponentialRampToValueAtTime(26, now + 0.24 + power * 0.18);
+        osc.frequency.exponentialRampToValueAtTime(26 * rumblePitchMult, now + 0.24 + power * 0.18);
 
         const oGain = this.ctx.createGain();
         const peakO = (isDomino ? 0.28 : 0.52) * power;
@@ -2342,6 +2567,462 @@
           osc.stop(t0 + 0.24);
         });
       }
+
+      // Phase 7-2: Pitch-escalating crisp accent layered on consecutive block destruction (capped)
+      playComboAccent(combo) {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        if (combo < COMBO_MIN_DISPLAY) return;
+        const now = this.ctx.currentTime;
+        if (now - this.lastComboAccentTime < COMBO_ACCENT_MIN_GAP) return;
+        this.lastComboAccentTime = now;
+
+        const pitchMult = this.getComboPitchMult(combo);
+        const freq = COMBO_ACCENT_BASE_FREQ * pitchMult;
+
+        const osc = this.ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.14, now + 0.065);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.13, now + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+        osc.connect(gain);
+        gain.connect(this.master);
+        osc.start(now);
+        osc.stop(now + 0.12);
+
+        // Subtle high shimmer when combo climbs high
+        if (combo >= COMBO_HIGH_TIER) {
+          const hOsc = this.ctx.createOscillator();
+          hOsc.type = 'sine';
+          hOsc.frequency.setValueAtTime(freq * 2.0, now);
+          const hGain = this.ctx.createGain();
+          hGain.gain.setValueAtTime(0.001, now);
+          hGain.gain.linearRampToValueAtTime(0.06, now + 0.008);
+          hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+          hOsc.connect(hGain);
+          hGain.connect(this.master);
+          hOsc.start(now);
+          hOsc.stop(now + 0.13);
+        }
+      }
+
+      // Phase 7-3: Short urgent warning jingle on entering Final Phase (< 15s remaining)
+      playFinalPhaseWarning() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+
+        // Low alarm punch
+        const sub = this.ctx.createOscillator();
+        sub.type = 'sawtooth';
+        sub.frequency.setValueAtTime(146.83, now); // D3
+        sub.frequency.exponentialRampToValueAtTime(98.0, now + 0.42);
+        const subFilter = this.ctx.createBiquadFilter();
+        subFilter.type = 'lowpass';
+        subFilter.frequency.setValueAtTime(620, now);
+        const subGain = this.ctx.createGain();
+        subGain.gain.setValueAtTime(0.001, now);
+        subGain.gain.linearRampToValueAtTime(0.24, now + 0.015);
+        subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+        sub.connect(subFilter);
+        subFilter.connect(subGain);
+        subGain.connect(this.master);
+        sub.start(now);
+        sub.stop(now + 0.48);
+
+        // Urgent 3-pulse warning stinger (A5 - A5 - D6)
+        const pulses = [
+          { t: 0.00, freq: 880.0, dur: 0.11, peak: 0.22 },
+          { t: 0.13, freq: 880.0, dur: 0.11, peak: 0.22 },
+          { t: 0.26, freq: 1174.66, dur: 0.26, peak: 0.26 }
+        ];
+        pulses.forEach((p) => {
+          const t0 = now + p.t;
+          const osc = this.ctx.createOscillator();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(p.freq, t0);
+          osc.frequency.exponentialRampToValueAtTime(p.freq * 0.96, t0 + p.dur);
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(p.freq * 1.4, t0);
+          filter.Q.value = 1.6;
+
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.linearRampToValueAtTime(p.peak, t0 + 0.01);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + p.dur);
+
+          osc.connect(filter);
+          filter.connect(g);
+          g.connect(this.master);
+          osc.start(t0);
+          osc.stop(t0 + p.dur + 0.02);
+        });
+      }
+
+      // Phase 8-1: Heavy Bomber Drone dramatic aerial arrival sound
+      playDroneArrival() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+
+        const hum = this.ctx.createOscillator();
+        hum.type = 'sawtooth';
+        hum.frequency.setValueAtTime(64, now);
+        hum.frequency.exponentialRampToValueAtTime(98, now + 0.35);
+        hum.frequency.exponentialRampToValueAtTime(72, now + 0.85);
+
+        const lpf = this.ctx.createBiquadFilter();
+        lpf.type = 'lowpass';
+        lpf.frequency.setValueAtTime(340, now);
+
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.28, now + 0.14);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.88);
+
+        hum.connect(lpf);
+        lpf.connect(g);
+        g.connect(this.master);
+        hum.start(now);
+        hum.stop(now + 0.90);
+
+        [220, 277.18, 329.63].forEach((freq, idx) => {
+          const t0 = now + idx * 0.08;
+          const osc = this.ctx.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, t0);
+          osc.frequency.exponentialRampToValueAtTime(freq * 0.92, t0 + 0.32);
+          const og = this.ctx.createGain();
+          og.gain.setValueAtTime(0.001, t0);
+          og.gain.linearRampToValueAtTime(0.14, t0 + 0.02);
+          og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.34);
+          osc.connect(og);
+          og.connect(this.master);
+          osc.start(t0);
+          osc.stop(t0 + 0.36);
+        });
+      }
+
+      // Phase 8-1: Heavy Bomber Drone armored rifle hit sound
+      playDroneHit() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+
+        const clang = this.ctx.createOscillator();
+        clang.type = 'square';
+        clang.frequency.setValueAtTime(420, now);
+        clang.frequency.exponentialRampToValueAtTime(145, now + 0.16);
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(920, now);
+        bp.Q.value = 2.4;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.26, now + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        clang.connect(bp);
+        bp.connect(g);
+        g.connect(this.master);
+        clang.start(now);
+        clang.stop(now + 0.20);
+
+        if (this.noiseBuffer) {
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = this.noiseBuffer;
+          const hp = this.ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.setValueAtTime(1400, now);
+          const ng = this.ctx.createGain();
+          ng.gain.setValueAtTime(0.16, now);
+          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+          noise.connect(hp);
+          hp.connect(ng);
+          ng.connect(this.master);
+          noise.start(now);
+          noise.stop(now + 0.13);
+        }
+      }
+
+      // Phase 8-1: Dedicated Bomber Drone failing-turbine crash descent sound
+      playDroneCrash() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+
+        const turbine = this.ctx.createOscillator();
+        turbine.type = 'sawtooth';
+        turbine.frequency.setValueAtTime(680, now);
+        turbine.frequency.exponentialRampToValueAtTime(110, now + 0.92);
+
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(900, now);
+        filt.frequency.exponentialRampToValueAtTime(220, now + 0.92);
+        filt.Q.value = 1.8;
+
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.28, now + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.96);
+
+        turbine.connect(filt);
+        filt.connect(g);
+        g.connect(this.master);
+        turbine.start(now);
+        turbine.stop(now + 0.98);
+
+        // Metallic crunch burst on lethal hit
+        const crunch = this.ctx.createOscillator();
+        crunch.type = 'triangle';
+        crunch.frequency.setValueAtTime(190, now);
+        crunch.frequency.exponentialRampToValueAtTime(48, now + 0.34);
+        const cg = this.ctx.createGain();
+        cg.gain.setValueAtTime(0.32, now);
+        cg.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+        crunch.connect(cg);
+        cg.connect(this.master);
+        crunch.start(now);
+        crunch.stop(now + 0.38);
+      }
+
+      // Phase 8-1: Dedicated Heavy Bomber Drone catastrophic detonation sound
+      playDroneExplosion() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+
+        // Massive deep sub-bass shockwave boom
+        const sub = this.ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(118, now);
+        sub.frequency.exponentialRampToValueAtTime(26, now + 0.85);
+        const subG = this.ctx.createGain();
+        subG.gain.setValueAtTime(0.001, now);
+        subG.gain.linearRampToValueAtTime(0.55, now + 0.015);
+        subG.gain.exponentialRampToValueAtTime(0.001, now + 0.92);
+        sub.connect(subG);
+        subG.connect(this.master);
+        sub.start(now);
+        sub.stop(now + 0.95);
+
+        // Secondary resonant detonation punch
+        const mid = this.ctx.createOscillator();
+        mid.type = 'sawtooth';
+        mid.frequency.setValueAtTime(210, now + 0.05);
+        mid.frequency.exponentialRampToValueAtTime(42, now + 0.62);
+        const midF = this.ctx.createBiquadFilter();
+        midF.type = 'lowpass';
+        midF.frequency.setValueAtTime(640, now + 0.05);
+        midF.frequency.exponentialRampToValueAtTime(110, now + 0.62);
+        const midG = this.ctx.createGain();
+        midG.gain.setValueAtTime(0.001, now + 0.05);
+        midG.gain.linearRampToValueAtTime(0.30, now + 0.07);
+        midG.gain.exponentialRampToValueAtTime(0.001, now + 0.66);
+        mid.connect(midF);
+        midF.connect(midG);
+        midG.connect(this.master);
+        mid.start(now + 0.05);
+        mid.stop(now + 0.68);
+
+        // Cascading roar noise burst
+        if (this.noiseBuffer) {
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = this.noiseBuffer;
+          const lpf = this.ctx.createBiquadFilter();
+          lpf.type = 'lowpass';
+          lpf.frequency.setValueAtTime(1600, now);
+          lpf.frequency.exponentialRampToValueAtTime(180, now + 0.88);
+          const ng = this.ctx.createGain();
+          ng.gain.setValueAtTime(0.001, now);
+          ng.gain.linearRampToValueAtTime(0.44, now + 0.02);
+          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.90);
+          noise.connect(lpf);
+          lpf.connect(ng);
+          ng.connect(this.master);
+          noise.start(now);
+          noise.stop(now + 0.92);
+        }
+      }
+
+      // Phase 8-2: ~1.0s pre-launch giant orb warning alarm (4 escalating lock-on beeps)
+      playDroneTelegraph() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const beeps = [
+          { t: 0.00, freq: 620, dur: 0.14, peak: 0.18 },
+          { t: 0.24, freq: 720, dur: 0.14, peak: 0.20 },
+          { t: 0.48, freq: 840, dur: 0.14, peak: 0.22 },
+          { t: 0.72, freq: 1020, dur: 0.22, peak: 0.26 }
+        ];
+        beeps.forEach((b) => {
+          const t0 = now + b.t;
+          const osc = this.ctx.createOscillator();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(b.freq, t0);
+          osc.frequency.exponentialRampToValueAtTime(b.freq * 1.08, t0 + b.dur);
+          const filt = this.ctx.createBiquadFilter();
+          filt.type = 'bandpass';
+          filt.frequency.setValueAtTime(b.freq * 1.25, t0);
+          filt.Q.value = 2.0;
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.linearRampToValueAtTime(b.peak, t0 + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + b.dur);
+          osc.connect(filt);
+          filt.connect(g);
+          g.connect(this.master);
+          osc.start(t0);
+          osc.stop(t0 + b.dur + 0.02);
+        });
+      }
+
+      // Phase 8-2: Heavy mortar thump when giant orb launches
+      playDroneOrbLaunch() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(175, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.34);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.42, now + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+        osc.connect(g);
+        g.connect(this.master);
+        osc.start(now);
+        osc.stop(now + 0.40);
+      }
+
+      // Phase 8-2: Massive 1.2-cell Giant Orb impact detonation
+      playDroneOrbExplosion(isReflected = false) {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+
+        const sub = this.ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(isReflected ? 140 : 105, now);
+        sub.frequency.exponentialRampToValueAtTime(28, now + 0.62);
+        const sg = this.ctx.createGain();
+        sg.gain.setValueAtTime(0.001, now);
+        sg.gain.linearRampToValueAtTime(0.50, now + 0.015);
+        sg.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+        sub.connect(sg);
+        sg.connect(this.master);
+        sub.start(now);
+        sub.stop(now + 0.70);
+
+        if (this.noiseBuffer) {
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = this.noiseBuffer;
+          const lpf = this.ctx.createBiquadFilter();
+          lpf.type = 'lowpass';
+          lpf.frequency.setValueAtTime(isReflected ? 2200 : 1350, now);
+          lpf.frequency.exponentialRampToValueAtTime(180, now + 0.62);
+          const ng = this.ctx.createGain();
+          ng.gain.setValueAtTime(0.001, now);
+          ng.gain.linearRampToValueAtTime(0.38, now + 0.018);
+          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+          noise.connect(lpf);
+          lpf.connect(ng);
+          ng.connect(this.master);
+          noise.start(now);
+          noise.stop(now + 0.68);
+        }
+
+        if (isReflected) {
+          // Bright heroic ring accent when player-reflected orb destroys the city
+          const chime = this.ctx.createOscillator();
+          chime.type = 'triangle';
+          chime.frequency.setValueAtTime(587.33, now);
+          chime.frequency.exponentialRampToValueAtTime(880.0, now + 0.24);
+          const cg = this.ctx.createGain();
+          cg.gain.setValueAtTime(0.001, now);
+          cg.gain.linearRampToValueAtTime(0.18, now + 0.015);
+          cg.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+          chime.connect(cg);
+          cg.connect(this.master);
+          chime.start(now);
+          chime.stop(now + 0.32);
+        }
+      }
+
+      // Phase 8-3: Energy Barrier deploy activation hum
+      playBarrierDeploy() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        [330, 495].forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          osc.type = idx === 0 ? 'sine' : 'triangle';
+          osc.frequency.setValueAtTime(freq * 0.72, now);
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.25, now + BARRIER_DEPLOY_TIME);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(idx === 0 ? 0.14 : 0.09, now + 0.06);
+          g.gain.exponentialRampToValueAtTime(0.001, now + BARRIER_DEPLOY_TIME + 0.08);
+          osc.connect(g);
+          g.connect(this.master);
+          osc.start(now);
+          osc.stop(now + BARRIER_DEPLOY_TIME + 0.10);
+        });
+      }
+
+      // Phase 8-3: Dedicated crystalline electromagnetic shield reflection sound
+      playBarrierReflect() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+
+        // Low-mid electromagnetic thump
+        const punch = this.ctx.createOscillator();
+        punch.type = 'sine';
+        punch.frequency.setValueAtTime(240, now);
+        punch.frequency.exponentialRampToValueAtTime(75, now + 0.24);
+        const pg = this.ctx.createGain();
+        pg.gain.setValueAtTime(0.001, now);
+        pg.gain.linearRampToValueAtTime(0.38, now + 0.008);
+        pg.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        punch.connect(pg);
+        pg.connect(this.master);
+        punch.start(now);
+        punch.stop(now + 0.28);
+
+        // Resonant crystalline chord shimmer (C6 + G6 + D7 sweep)
+        [1046.5, 1567.98, 2349.32].forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          osc.type = idx === 0 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(freq * 0.85, now);
+          osc.frequency.exponentialRampToValueAtTime(freq * 1.12, now + 0.10);
+          osc.frequency.exponentialRampToValueAtTime(freq * 0.98, now + 0.42);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(idx === 0 ? 0.24 : 0.14, now + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+          osc.connect(g);
+          g.connect(this.master);
+          osc.start(now);
+          osc.stop(now + 0.46);
+        });
+      }
+
+      // Phase 8-3: Subtle Energy Barrier retraction / power-down tone
+      playBarrierClose() {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(480, now);
+        osc.frequency.exponentialRampToValueAtTime(190, now + 0.16);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.11, now + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.connect(g);
+        g.connect(this.master);
+        osc.start(now);
+        osc.stop(now + 0.20);
+      }
     }
 
     const sound = new SoundEngine();
@@ -3305,6 +3986,22 @@
     let finisherCooldown = 0;
     const finisherOriginTmp = new THREE.Vector3();
 
+    // Phase 7-1: Passive Gauge Recovery state
+    let lastAttackTime = 0;
+    let isPassiveRecovering = false;
+
+    // Phase 7-2: Combo state
+    let comboCount = 0;
+    let comboTimer = 0;
+    let comboPulse = 0;
+
+    // Phase 7-3: Final Phase state
+    let finalPhaseActive = false;
+
+    // Phase 7-4: In-memory session personal best (never persisted to storage)
+    let sessionBestDamage = 0;
+    let isNewSessionBest = false;
+
     // Phase 6-3: Fever State "更地RUSH" state & golden atmosphere palette
     const rushState = {
       active: false,
@@ -3349,6 +4046,139 @@
         sound.playBeamReady();
       }
       return added;
+    }
+
+    // Phase 7-1: Record player offensive action (fist block break / rifle shot / charge start)
+    function markAttackAction() {
+      if (gameState !== 'PLAYING') return;
+      lastAttackTime = gameElapsed;
+      if (isPassiveRecovering) {
+        isPassiveRecovering = false;
+        hudNeedsRedraw = true;
+      }
+    }
+
+    function updatePassiveGaugeRecovery(simDt) {
+      if (gameState !== 'PLAYING' || chargeShot.state !== 'IDLE') {
+        if (isPassiveRecovering) {
+          isPassiveRecovering = false;
+          hudNeedsRedraw = true;
+        }
+        return;
+      }
+      const idleElapsed = gameElapsed - lastAttackTime;
+      const canRecover = idleElapsed >= PASSIVE_RECOVERY_DELAY && beamGauge < PASSIVE_RECOVERY_CAP;
+      if (canRecover) {
+        const prevRecovering = isPassiveRecovering;
+        isPassiveRecovering = true;
+        beamGauge = Math.min(PASSIVE_RECOVERY_CAP, beamGauge + PASSIVE_RECOVERY_RATE * simDt);
+        if (!prevRecovering || beamGauge >= PASSIVE_RECOVERY_CAP) {
+          hudNeedsRedraw = true;
+        }
+      } else if (isPassiveRecovering) {
+        isPassiveRecovering = false;
+        hudNeedsRedraw = true;
+      }
+    }
+
+    // Phase 7-2: Combo counter & bounce update
+    function recordComboBreak() {
+      if (gameState !== 'PLAYING') return;
+      if (comboTimer > 0) {
+        comboCount++;
+      } else {
+        comboCount = 1;
+      }
+      comboTimer = COMBO_WINDOW;
+      if (comboCount >= COMBO_MIN_DISPLAY) {
+        comboPulse = 1.0;
+        sound.playComboAccent(comboCount);
+        hudNeedsRedraw = true;
+      }
+    }
+
+    function resetCombo() {
+      comboCount = 0;
+      comboTimer = 0;
+      comboPulse = 0;
+    }
+
+    function updateCombo(simDt, rawDt) {
+      if (gameState === 'PLAYING' && comboTimer > 0) {
+        comboTimer = Math.max(0, comboTimer - simDt);
+        if (comboTimer <= 0) {
+          if (comboCount >= COMBO_MIN_DISPLAY) {
+            hudNeedsRedraw = true;
+          }
+          comboCount = 0;
+          comboPulse = 0;
+        }
+      }
+      if (comboPulse > 0) {
+        comboPulse = Math.max(0, comboPulse - rawDt * COMBO_BOUNCE_DECAY);
+        hudNeedsRedraw = true;
+      }
+    }
+
+    // Phase 7-3: Final Phase trigger (< 15s remaining)
+    function triggerFinalPhase() {
+      if (finalPhaseActive || gameState !== 'PLAYING') return;
+      finalPhaseActive = true;
+      sound.playFinalPhaseWarning();
+      hudPulse = Math.max(hudPulse, 0.9);
+      hudNeedsRedraw = true;
+      showHudPopup(
+        'FINAL PHASE',
+        '攻撃激化・戦車増援！ 残り15秒 殲滅せよ!!',
+        FINAL_PHASE_POPUP_DURATION,
+        '#ff4444',
+        'rgba(255, 45, 35, 0.96)',
+        2
+      );
+      for (let i = MAX_TANKS; i < TANK_POOL_SIZE; i++) {
+        const t = tanks[i];
+        if (t && (t.state === 'WAITING' || t.state === 'RESPAWNING')) {
+          t.spawnTimer = Math.min(t.spawnTimer, FINAL_PHASE_EXTRA_TANK_DELAY);
+        }
+      }
+    }
+
+    // Phase 7-4: Result rank evaluation based on total damage (億円)
+    function evaluateDamageRank(damageOku) {
+      if (damageOku >= RANK_S) {
+        return {
+          grade: 'S',
+          color: '#ffe55c',
+          glow: 'rgba(255, 200, 40, 0.95)',
+          border: 'rgba(255, 224, 96, 0.96)',
+          bg: 'rgba(56, 40, 6, 0.92)'
+        };
+      }
+      if (damageOku >= RANK_A) {
+        return {
+          grade: 'A',
+          color: '#ff7b47',
+          glow: 'rgba(255, 95, 40, 0.92)',
+          border: 'rgba(255, 130, 75, 0.94)',
+          bg: 'rgba(48, 18, 10, 0.92)'
+        };
+      }
+      if (damageOku >= RANK_B) {
+        return {
+          grade: 'B',
+          color: '#5cc8ff',
+          glow: 'rgba(70, 190, 255, 0.90)',
+          border: 'rgba(105, 210, 255, 0.92)',
+          bg: 'rgba(10, 28, 48, 0.92)'
+        };
+      }
+      return {
+        grade: 'C',
+        color: '#b4c6df',
+        glow: 'rgba(145, 175, 215, 0.65)',
+        border: 'rgba(155, 180, 215, 0.78)',
+        bg: 'rgba(18, 24, 38, 0.92)'
+      };
     }
 
     function triggerSarachiRush(triggerLabel, showPopup = true) {
@@ -3426,6 +4256,17 @@
           recentBreakTimes.length = 0;
           hudNeedsRedraw = true;
         }
+      } else if (gameState === 'PLAYING' && !rushState.active && recentBreakTimes.length > 0) {
+        // Continuously prune expired entries so HUD RUSH entry progress stays accurate
+        const cutoff = gameElapsed - RUSH_BLOCK_WINDOW;
+        let pruned = false;
+        while (recentBreakTimes.length > 0 && recentBreakTimes[0] < cutoff) {
+          recentBreakTimes.shift();
+          pruned = true;
+        }
+        if (pruned) {
+          hudNeedsRedraw = true;
+        }
       } else if (gameState !== 'PLAYING' && rushState.active) {
         rushState.active = false;
         rushState.timeLeft = 0;
@@ -3495,6 +4336,23 @@
       return chargeShot.state !== 'IDLE';
     }
 
+    // Phase 8-3: Dual-Hand Energy Barrier state (blocks giant bomber orb; fast missiles & tank shells pass through)
+    const barrier = {
+      state: 'READY', // 'READY' | 'DEPLOYING' | 'ACTIVE' | 'COOLDOWN'
+      deployTimer: 0,
+      activeTimer: 0,
+      cooldownTimer: 0,
+      reflectFlash: 0,
+      slamGraceTimer: 0,
+      pos: new THREE.Vector3(),
+      normal: new THREE.Vector3(0, 0, -1),
+      desktopHeld: false
+    };
+
+    function isBarrierBlockingActions() {
+      return barrier.state === 'DEPLOYING' || barrier.state === 'ACTIVE';
+    }
+
     function drawRoundRect(ctx, x, y, w, h, r) {
       ctx.beginPath();
       ctx.moveTo(x + r, y);
@@ -3522,17 +4380,24 @@
       const isRifleReady = gameState === 'PLAYING' && beamGauge >= RIFLE_GAUGE_COST && beamGauge < 100 && chargeShot.state === 'IDLE';
       const isChargeTheme = isChargeReady || isChargeCharging || isChargeFlying;
       const isRushActive = gameState === 'PLAYING' && rushState.active;
+      const isFinalPhase = gameState === 'PLAYING' && finalPhaseActive;
+      const isPassiveRec = gameState === 'PLAYING' && isPassiveRecovering && !isChargeTheme && !isRifleFlash;
 
       // Sleek semi-transparent dark digital panel
       drawRoundRect(ctx, 16, 16, W - 32, H - 32, 26);
-      ctx.fillStyle = isRushActive ? 'rgba(20, 14, 4, 0.82)' : 'rgba(6, 10, 20, 0.78)';
+      ctx.fillStyle = isRushActive
+        ? 'rgba(20, 14, 4, 0.82)'
+        : (isFinalPhase ? 'rgba(22, 7, 10, 0.82)' : 'rgba(6, 10, 20, 0.78)');
       ctx.fill();
-      ctx.lineWidth = isRushActive ? 5 : ((isChargeTheme || isRifleFlash || isRifleReady) ? 4 : 3);
+      ctx.lineWidth = (isRushActive || isFinalPhase) ? 5 : ((isChargeTheme || isRifleFlash || isRifleReady) ? 4 : 3);
       if (gameState === 'RESULT') {
         ctx.strokeStyle = 'rgba(255, 200, 80, 0.85)';
       } else if (isRushActive) {
         const pulse = 0.72 + 0.28 * Math.sin(nowSec * 12.0);
         ctx.strokeStyle = `rgba(255, 214, 72, ${pulse.toFixed(2)})`;
+      } else if (isFinalPhase) {
+        const pulse = 0.55 + 0.45 * Math.sin(nowSec * FINAL_PHASE_TIMER_BLINK_SPEED);
+        ctx.strokeStyle = `rgba(255, 68, 68, ${pulse.toFixed(2)})`;
       } else if (isChargeCharging || isChargeFlying) {
         ctx.strokeStyle = 'rgba(120, 235, 255, 0.96)';
       } else if (isChargeReady) {
@@ -3572,12 +4437,14 @@
         ctx.font = '500 22px "Hiragino Kaku Gothic ProN", sans-serif';
         ctx.fillText('両腕で街を薙ぎ払い、単発ビームライフル＆100%貯め撃ちで街を更地に！ 45秒タイムアタック', W * 0.5, 420);
       } else if (gameState === 'PLAYING') {
-        // Vertical divider in upper telemetry band
+        // Vertical dividers in upper telemetry band (Time | Damage | Combo)
         ctx.strokeStyle = 'rgba(130, 165, 220, 0.28)';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(350, 48);
-        ctx.lineTo(350, 336);
+        ctx.moveTo(316, 70);
+        ctx.lineTo(316, 336);
+        ctx.moveTo(776, 70);
+        ctx.lineTo(776, 336);
         ctx.stroke();
 
         // Horizontal divider above Beam Gauge bar
@@ -3586,38 +4453,51 @@
         ctx.lineTo(W - 46, 348);
         ctx.stroke();
 
-        // Left column: Remaining Time
-        ctx.fillStyle = '#8fa8d6';
-        ctx.font = '700 28px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('残り時間', 184, 94);
+        // Left column: Remaining Time (red blinking in Final Phase)
+        const fpBlink = 0.5 + 0.5 * Math.sin(nowSec * FINAL_PHASE_TIMER_BLINK_SPEED);
+        if (isFinalPhase) {
+          ctx.fillStyle = fpBlink > 0.35 ? '#ff5555' : '#992222';
+          ctx.font = '900 25px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText('FINAL PHASE', 166, 98);
+        } else {
+          ctx.fillStyle = '#8fa8d6';
+          ctx.font = '700 28px "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText('残り時間', 166, 98);
+        }
 
-        const urgent = timeLeft <= 10.0;
-        const critical = timeLeft <= 5.0;
-        ctx.fillStyle = critical ? '#ff4444' : (urgent ? '#ffaa33' : '#e8f3ff');
-        ctx.shadowColor = critical ? 'rgba(255,40,40,0.75)' : 'rgba(120,190,255,0.4)';
-        ctx.shadowBlur = 16;
-        ctx.font = '900 102px "Courier New", monospace';
-        ctx.fillText(timeLeft.toFixed(1), 184, 206);
+        if (isFinalPhase) {
+          ctx.fillStyle = fpBlink > 0.32 ? '#ff3838' : '#7a1212';
+          ctx.shadowColor = fpBlink > 0.32 ? 'rgba(255, 30, 30, 0.95)' : 'rgba(180, 15, 15, 0.45)';
+          ctx.shadowBlur = 12 + fpBlink * 20;
+        } else {
+          const urgent = timeLeft <= 10.0;
+          const critical = timeLeft <= 5.0;
+          ctx.fillStyle = critical ? '#ff4444' : (urgent ? '#ffaa33' : '#e8f3ff');
+          ctx.shadowColor = critical ? 'rgba(255,40,40,0.75)' : 'rgba(120,190,255,0.4)';
+          ctx.shadowBlur = 16;
+        }
+        ctx.font = '900 98px "Courier New", monospace';
+        ctx.fillText(timeLeft.toFixed(1), 166, 206);
         ctx.shadowBlur = 0;
 
-        ctx.fillStyle = '#738bb8';
+        ctx.fillStyle = isFinalPhase ? '#ff7a7a' : '#738bb8';
         ctx.font = '700 22px "Segoe UI", sans-serif';
-        ctx.fillText('SECONDS', 184, 294);
+        ctx.fillText('SECONDS', 166, 294);
 
-        // Right column: Total Damage
+        // Middle column: Total Damage
         ctx.fillStyle = isRushActive ? '#ffe46b' : '#d4b46a';
-        ctx.font = '700 30px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(isRushActive ? '被害総額  ×2 RUSH!!' : '被害総額', 678, 92);
+        ctx.font = '700 28px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText(isRushActive ? '被害総額  ×2 RUSH!!' : '被害総額', 546, 98);
 
         const dmgStr = formatDamage(totalDamage);
         const bounceScale = 1.0 + hudPulse * 0.12;
         ctx.save();
-        ctx.translate(678, 206);
+        ctx.translate(546, 206);
         ctx.scale(bounceScale, bounceScale);
         ctx.fillStyle = totalDamage >= 10000 ? '#ffef9e' : '#ffcf55';
         ctx.shadowColor = 'rgba(255, 165, 30, 0.75)';
         ctx.shadowBlur = 22 + hudPulse * 18;
-        ctx.font = `900 ${dmgStr.length > 7 ? 84 : 96}px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif`;
+        ctx.font = `900 ${dmgStr.length > 7 ? 76 : 88}px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif`;
         ctx.fillText(dmgStr, 0, 0);
         ctx.restore();
         ctx.shadowBlur = 0;
@@ -3625,7 +4505,171 @@
         const pct = Math.round((brokenBlocksCount / blocks.length) * 100);
         ctx.fillStyle = '#8da5ce';
         ctx.font = '600 24px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(`崩壊率 ${pct}%`, 678, 298);
+        ctx.fillText(`崩壊率 ${pct}%`, 546, 296);
+
+        // Right column top: Phase 8-3 Compact Barrier status indicator (duration / cooldown)
+        const bPillW = 196;
+        const bPillH = 38;
+        const bPillX = 888 - bPillW * 0.5;
+        const bPillY = 76;
+        ctx.save();
+        drawRoundRect(ctx, bPillX, bPillY, bPillW, bPillH, 10);
+        if (barrier.state === 'ACTIVE') {
+          const isLow = barrier.activeTimer <= BARRIER_LOW_TIME_WARN;
+          const bPulse = isLow ? (0.55 + 0.45 * Math.sin(nowSec * 22.0)) : 1.0;
+          ctx.fillStyle = isLow ? 'rgba(46, 26, 8, 0.92)' : 'rgba(6, 32, 48, 0.92)';
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = isLow
+            ? `rgba(255, 195, 72, ${bPulse.toFixed(2)})`
+            : 'rgba(110, 238, 255, 0.96)';
+          ctx.shadowColor = isLow ? 'rgba(255, 175, 45, 0.85)' : 'rgba(70, 225, 255, 0.92)';
+          ctx.shadowBlur = 12;
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = isLow ? '#ffe082' : '#aef8ff';
+          ctx.font = '800 16px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText(`BARRIER  ${barrier.activeTimer.toFixed(1)}s`, 888, bPillY + 13);
+
+          const bBarX = bPillX + 12;
+          const bBarY = bPillY + bPillH - 10;
+          const bBarW = bPillW - 24;
+          const bBarH = 5;
+          drawRoundRect(ctx, bBarX, bBarY, bBarW, bBarH, 2.5);
+          ctx.fillStyle = 'rgba(110, 220, 255, 0.20)';
+          ctx.fill();
+          const bFrac = Math.max(0, Math.min(1, barrier.activeTimer / BARRIER_MAX_DURATION));
+          if (bFrac > 0.01) {
+            drawRoundRect(ctx, bBarX, bBarY, Math.max(5, bBarW * bFrac), bBarH, 2.5);
+            ctx.fillStyle = isLow ? '#ffc954' : '#56ebff';
+            ctx.fill();
+          }
+        } else if (barrier.state === 'DEPLOYING') {
+          ctx.fillStyle = 'rgba(8, 28, 46, 0.92)';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = 'rgba(120, 235, 255, 0.88)';
+          ctx.stroke();
+
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#8ef0ff';
+          ctx.font = '800 15px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText('BARRIER 展開中...', 888, bPillY + 13);
+
+          const bBarX = bPillX + 12;
+          const bBarY = bPillY + bPillH - 10;
+          const bBarW = bPillW - 24;
+          const bBarH = 5;
+          drawRoundRect(ctx, bBarX, bBarY, bBarW, bBarH, 2.5);
+          ctx.fillStyle = 'rgba(110, 220, 255, 0.18)';
+          ctx.fill();
+          const dFrac = Math.max(0, Math.min(1, barrier.deployTimer / BARRIER_DEPLOY_TIME));
+          if (dFrac > 0.01) {
+            drawRoundRect(ctx, bBarX, bBarY, Math.max(5, bBarW * dFrac), bBarH, 2.5);
+            ctx.fillStyle = '#9cf5ff';
+            ctx.fill();
+          }
+        } else if (barrier.state === 'COOLDOWN') {
+          ctx.fillStyle = 'rgba(26, 18, 22, 0.88)';
+          ctx.fill();
+          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = 'rgba(220, 130, 90, 0.62)';
+          ctx.stroke();
+
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#f0aa86';
+          ctx.font = '800 15px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText(`BARRIER CD  ${barrier.cooldownTimer.toFixed(1)}s`, 888, bPillY + 13);
+
+          const bBarX = bPillX + 12;
+          const bBarY = bPillY + bPillH - 10;
+          const bBarW = bPillW - 24;
+          const bBarH = 5;
+          drawRoundRect(ctx, bBarX, bBarY, bBarW, bBarH, 2.5);
+          ctx.fillStyle = 'rgba(235, 130, 90, 0.18)';
+          ctx.fill();
+          const cdFrac = Math.max(0, Math.min(1, 1 - barrier.cooldownTimer / BARRIER_COOLDOWN));
+          if (cdFrac > 0.01) {
+            drawRoundRect(ctx, bBarX, bBarY, Math.max(5, bBarW * cdFrac), bBarH, 2.5);
+            ctx.fillStyle = '#e89566';
+            ctx.fill();
+          }
+        } else {
+          ctx.fillStyle = 'rgba(10, 18, 34, 0.84)';
+          ctx.fill();
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = 'rgba(105, 195, 240, 0.52)';
+          ctx.stroke();
+
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#8ad6f5';
+          ctx.font = '700 15px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
+          ctx.fillText(`BARRIER READY (${BARRIER_MAX_DURATION.toFixed(0)}s)`, 888, bPillY + 13);
+
+          const bBarX = bPillX + 12;
+          const bBarY = bPillY + bPillH - 10;
+          const bBarW = bPillW - 24;
+          const bBarH = 5;
+          drawRoundRect(ctx, bBarX, bBarY, bBarW, bBarH, 2.5);
+          ctx.fillStyle = 'rgba(95, 210, 255, 0.45)';
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Right column: Phase 7-2 Large Bouncing Combo Display
+        const comboCenterX = 888;
+        if (comboCount >= COMBO_MIN_DISPLAY) {
+          const comboColor = comboCount >= COMBO_MAX_TIER
+            ? '#ff88ff'
+            : (comboCount >= COMBO_HIGH_TIER ? '#ff9442' : '#ffe055');
+          const comboGlow = comboCount >= COMBO_MAX_TIER
+            ? 'rgba(255, 80, 245, 0.92)'
+            : (comboCount >= COMBO_HIGH_TIER ? 'rgba(255, 110, 35, 0.90)' : 'rgba(255, 200, 45, 0.85)');
+          const cScale = 1.0 + comboPulse * COMBO_BOUNCE_SCALE;
+          const cLift = comboPulse * COMBO_BOUNCE_LIFT_PX;
+
+          ctx.save();
+          ctx.translate(comboCenterX, 178 - cLift);
+          ctx.scale(cScale, cScale);
+          ctx.fillStyle = comboColor;
+          ctx.shadowColor = comboGlow;
+          ctx.shadowBlur = 18 + comboPulse * 20;
+          ctx.font = `900 ${comboCount >= 100 ? 74 : 92}px "Segoe UI", system-ui, sans-serif`;
+          ctx.fillText(`${comboCount}`, 0, 0);
+          ctx.restore();
+          ctx.shadowBlur = 0;
+
+          ctx.fillStyle = comboColor;
+          ctx.font = '900 26px "Segoe UI", sans-serif';
+          ctx.fillText('COMBO', comboCenterX, 250);
+
+          // Combo remaining window bar (1.2s)
+          const cBarW = 164;
+          const cBarH = 10;
+          const cBarX = comboCenterX - cBarW * 0.5;
+          const cBarY = 282;
+          drawRoundRect(ctx, cBarX, cBarY, cBarW, cBarH, 5);
+          ctx.fillStyle = 'rgba(20, 26, 44, 0.88)';
+          ctx.fill();
+          const cFrac = Math.max(0, Math.min(1, comboTimer / COMBO_WINDOW));
+          if (cFrac > 0.01) {
+            drawRoundRect(ctx, cBarX, cBarY, Math.max(6, cBarW * cFrac), cBarH, 5);
+            ctx.fillStyle = comboColor;
+            ctx.fill();
+          }
+        } else {
+          ctx.fillStyle = 'rgba(130, 155, 195, 0.34)';
+          ctx.font = '700 24px "Segoe UI", sans-serif';
+          ctx.fillText('COMBO', comboCenterX, 176);
+          ctx.font = '800 40px "Courier New", monospace';
+          ctx.fillText('—', comboCenterX, 226);
+        }
 
         // Bottom band: Giant God Warrior Beam / Charge Shot Gauge
         const barX = 56;
@@ -3640,6 +4684,10 @@
           ctx.fillStyle = '#9beeff';
           ctx.font = '800 23px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
           ctx.fillText('BEAM GAUGE', barX, 384);
+        } else if (isPassiveRec) {
+          ctx.fillStyle = '#6effd8';
+          ctx.font = '800 22px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText(`BEAM GAUGE  ↻ 自動回復中 (+${PASSIVE_RECOVERY_RATE.toFixed(1)}%/s・上限${PASSIVE_RECOVERY_CAP}%)`, barX, 384);
         } else if (isRushActive) {
           ctx.fillStyle = '#ffe170';
           ctx.font = '800 22px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
@@ -3684,14 +4732,16 @@
           ctx.shadowBlur = 0;
         } else if (isRifleReady) {
           const readyBlink = Math.sin(nowSec * 9.0) > -0.2;
-          ctx.fillStyle = readyBlink ? '#fff282' : '#ff66ee';
-          ctx.shadowColor = readyBlink ? 'rgba(255, 220, 80, 0.85)' : 'rgba(255, 50, 220, 0.85)';
+          ctx.fillStyle = isPassiveRec ? '#7affdc' : (readyBlink ? '#fff282' : '#ff66ee');
+          ctx.shadowColor = isPassiveRec
+            ? 'rgba(60, 235, 195, 0.85)'
+            : (readyBlink ? 'rgba(255, 220, 80, 0.85)' : 'rgba(255, 50, 220, 0.85)');
           ctx.shadowBlur = 16;
           ctx.font = '900 23px "Segoe UI", "Hiragino Kaku Gothic ProN", sans-serif';
           ctx.fillText(`★ RIFLE READY! トリガーで単発発射  ${Math.floor(beamGauge)}%`, barX + barW, 384);
           ctx.shadowBlur = 0;
         } else {
-          ctx.fillStyle = '#b4c9f0';
+          ctx.fillStyle = isPassiveRec ? '#7affdc' : '#b4c9f0';
           ctx.font = '800 23px "Hiragino Kaku Gothic ProN", "Courier New", monospace';
           ctx.fillText(`${Math.floor(beamGauge)}%（${RIFLE_GAUGE_COST}%でライフル可）`, barX + barW, 384);
         }
@@ -3703,9 +4753,11 @@
         ctx.lineWidth = 2.5;
         ctx.strokeStyle = isChargeTheme
           ? 'rgba(125, 235, 255, 0.95)'
-          : ((isRifleFlash || isRifleReady)
-            ? 'rgba(255, 120, 245, 0.9)'
-            : 'rgba(110, 150, 220, 0.45)');
+          : (isPassiveRec
+            ? 'rgba(75, 235, 195, 0.88)'
+            : ((isRifleFlash || isRifleReady)
+              ? 'rgba(255, 120, 245, 0.9)'
+              : 'rgba(110, 150, 220, 0.45)'));
         ctx.stroke();
 
         // Bar fill
@@ -3728,6 +4780,13 @@
             grad.addColorStop(1, '#ffffff');
             ctx.shadowColor = 'rgba(255, 60, 235, 0.9)';
             ctx.shadowBlur = 20;
+          } else if (isPassiveRec) {
+            const recWave = 0.5 + 0.5 * Math.sin(nowSec * 6.5);
+            grad.addColorStop(0, recWave > 0.5 ? '#18b892' : '#24cca3');
+            grad.addColorStop(0.5, '#3fe8cf');
+            grad.addColorStop(1, '#79d4ff');
+            ctx.shadowColor = 'rgba(55, 230, 190, 0.82)';
+            ctx.shadowBlur = 16;
           } else {
             grad.addColorStop(0, '#2a6fff');
             grad.addColorStop(0.65, '#7e48ff');
@@ -3751,6 +4810,24 @@
           ctx.stroke();
         }
 
+        // Phase 7-1: Distinct 50% passive-recovery cap tick mark & label
+        const capX = barX + barW * (PASSIVE_RECOVERY_CAP / 100);
+        ctx.save();
+        ctx.strokeStyle = isPassiveRec ? '#7affdc' : 'rgba(220, 240, 255, 0.88)';
+        ctx.lineWidth = 3;
+        ctx.shadowColor = isPassiveRec ? 'rgba(70, 245, 200, 0.9)' : 'rgba(160, 210, 255, 0.55)';
+        ctx.shadowBlur = isPassiveRec ? 10 : 5;
+        ctx.beginPath();
+        ctx.moveTo(capX, barY - 4);
+        ctx.lineTo(capX, barY + barH + 4);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = isPassiveRec ? '#7affdc' : 'rgba(190, 218, 245, 0.85)';
+        ctx.font = '800 15px "Segoe UI", sans-serif';
+        ctx.fillText(`${PASSIVE_RECOVERY_CAP}%`, capX, barY + barH + 16);
+        ctx.restore();
+
         // Centered bold status flash inside full bar
         ctx.textAlign = 'center';
         if (isChargeCharging) {
@@ -3764,29 +4841,75 @@
           ctx.fillText('CHARGE SHOT READY', barX + barW * 0.5, barY + barH * 0.5 + 1);
         }
       } else {
-        // RESULT state: quiet aftermath with giant final damage display
-        ctx.fillStyle = '#9bb2d8';
-        ctx.font = '700 32px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText('TIME UP  —  最終被害総額', W * 0.5, 102);
+        // RESULT state: final damage + Phase 7-4 large Rank (S/A/B/C) + in-memory session personal best
+        const rankInfo = evaluateDamageRank(totalDamage);
+        const bestRankInfo = evaluateDamageRank(sessionBestDamage);
 
+        ctx.fillStyle = '#9bb2d8';
+        ctx.font = '700 30px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText('TIME UP  —  最終被害総額', W * 0.5, 76);
+
+        // Left-center: Giant final damage
         const dmgStr = formatDamage(totalDamage);
         ctx.fillStyle = '#ffe382';
         ctx.shadowColor = 'rgba(255, 175, 40, 0.85)';
         ctx.shadowBlur = 32;
-        ctx.font = `900 ${dmgStr.length > 7 ? 116 : 136}px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif`;
-        ctx.fillText(dmgStr, W * 0.5, 248);
+        ctx.font = `900 ${dmgStr.length > 7 ? 98 : 116}px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif`;
+        ctx.fillText(dmgStr, 382, 206);
+        ctx.shadowBlur = 0;
+
+        // Right: Large Rank Emblem (S / A / B / C)
+        ctx.save();
+        const badgeW = 192;
+        const badgeH = 178;
+        const badgeCx = 824;
+        const badgeCy = 204;
+        drawRoundRect(ctx, badgeCx - badgeW * 0.5, badgeCy - badgeH * 0.5, badgeW, badgeH, 22);
+        ctx.fillStyle = rankInfo.bg;
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = rankInfo.border;
+        ctx.shadowColor = rankInfo.glow;
+        ctx.shadowBlur = 24;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        ctx.fillStyle = 'rgba(235, 242, 255, 0.82)';
+        ctx.font = '800 22px "Segoe UI", sans-serif';
+        ctx.fillText('RANK', badgeCx, badgeCy - 60);
+
+        ctx.fillStyle = rankInfo.color;
+        ctx.shadowColor = rankInfo.glow;
+        ctx.shadowBlur = 26;
+        ctx.font = '900 120px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(rankInfo.grade, badgeCx, badgeCy + 18);
+        ctx.restore();
         ctx.shadowBlur = 0;
 
         const pct = Math.round((brokenBlocksCount / blocks.length) * 100);
         ctx.fillStyle = '#b4c6e6';
-        ctx.font = '700 30px "Hiragino Kaku Gothic ProN", sans-serif';
-        ctx.fillText(`更地達成率 ${pct}% （${brokenBlocksCount} / ${blocks.length} ブロック破壊）`, W * 0.5, 362);
+        ctx.font = '700 28px "Hiragino Kaku Gothic ProN", sans-serif';
+        ctx.fillText(`更地達成率 ${pct}% （${brokenBlocksCount} / ${blocks.length} ブロック破壊）`, W * 0.5, 336);
+
+        // Session personal best (in-memory only)
+        if (isNewSessionBest) {
+          ctx.fillStyle = '#ffe56b';
+          ctx.shadowColor = 'rgba(255, 195, 45, 0.78)';
+          ctx.shadowBlur = 14;
+          ctx.font = '800 28px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText(`★ NEW BEST!!  セッション自己ベスト：${formatDamage(sessionBestDamage)}（RANK ${bestRankInfo.grade}）`, W * 0.5, 386);
+          ctx.shadowBlur = 0;
+        } else {
+          ctx.fillStyle = '#9ec4f2';
+          ctx.font = '700 26px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+          ctx.fillText(`セッション自己ベスト：${formatDamage(sessionBestDamage)}（RANK ${bestRankInfo.grade}）`, W * 0.5, 386);
+        }
 
         if (resultElapsed >= RESULT_LOCKOUT) {
           const blink = 0.55 + 0.45 * Math.sin(nowSec * 4.0);
           ctx.fillStyle = `rgba(255, 240, 190, ${blink.toFixed(2)})`;
           ctx.font = '700 32px "Hiragino Kaku Gothic ProN", sans-serif';
-          ctx.fillText('トリガーで再挑戦', W * 0.5, 434);
+          ctx.fillText('トリガーで再挑戦', W * 0.5, 446);
         }
       }
 
@@ -3844,7 +4967,7 @@
         ctx.restore();
       }
 
-      // Phase 6-3: Golden "更地RUSH" remaining-time badge in upper-center band
+      // Phase 6-3 & 7-2: Upper-center RUSH badge (remaining time during RUSH; 8s/25-block progress outside RUSH)
       if (isRushActive) {
         ctx.save();
         const pillW = 372;
@@ -3879,6 +5002,46 @@
         if (rFrac > 0.005) {
           drawRoundRect(ctx, rBarX, rBarY, Math.max(6, rBarW * rFrac), rBarH, 2.5);
           ctx.fillStyle = '#ffd644';
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (gameState === 'PLAYING') {
+        ctx.save();
+        const rushCount = Math.min(RUSH_BLOCK_THRESHOLD, recentBreakTimes.length);
+        const rushFrac = Math.max(0, Math.min(1, rushCount / RUSH_BLOCK_THRESHOLD));
+        const pillW = 340;
+        const pillH = 42;
+        const pillX = (W - pillW) * 0.5;
+        const pillY = 22;
+        drawRoundRect(ctx, pillX, pillY, pillW, pillH, 13);
+        ctx.fillStyle = 'rgba(10, 16, 32, 0.90)';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = rushFrac >= 0.65
+          ? 'rgba(255, 206, 80, 0.90)'
+          : 'rgba(115, 165, 235, 0.48)';
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = rushFrac >= 0.65 ? '#ffe378' : '#b8d0f2';
+        ctx.font = '800 19px "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif';
+        ctx.fillText(`RUSH進捗（${RUSH_BLOCK_WINDOW.toFixed(0)}秒）  ${rushCount} / ${RUSH_BLOCK_THRESHOLD}`, W * 0.5, pillY + 15);
+
+        const pBarX = pillX + 16;
+        const pBarY = pillY + pillH - 11;
+        const pBarW = pillW - 32;
+        const pBarH = 6;
+        drawRoundRect(ctx, pBarX, pBarY, pBarW, pBarH, 3);
+        ctx.fillStyle = 'rgba(120, 160, 225, 0.22)';
+        ctx.fill();
+        if (rushFrac > 0.005) {
+          drawRoundRect(ctx, pBarX, pBarY, Math.max(6, pBarW * rushFrac), pBarH, 3);
+          const pGrad = ctx.createLinearGradient(pBarX, pBarY, pBarX + pBarW, pBarY);
+          pGrad.addColorStop(0, '#4ea8ff');
+          pGrad.addColorStop(0.65, '#ffbe44');
+          pGrad.addColorStop(1, '#ffe866');
+          ctx.fillStyle = pGrad;
           ctx.fill();
         }
         ctx.restore();
@@ -4008,7 +5171,7 @@
         sound.unlock();
         hand.triggerHeld = true;
         if (gameState === 'PLAYING') {
-          if (!isEnergyAttackBusy()) {
+          if (!isEnergyAttackBusy() && !isBarrierBlockingActions()) {
             if (beamGauge >= 100) {
               startChargeShot('vr', hand);
             } else if (beamGauge >= RIFLE_GAUGE_COST && beamRifle.cooldown <= 0) {
@@ -4417,7 +5580,8 @@
     }
 
     function startChargeShot(sourceType, handRef) {
-      if (isEnergyAttackBusy() || gameState !== 'PLAYING' || beamGauge < 100) return;
+      if (isEnergyAttackBusy() || isBarrierBlockingActions() || gameState !== 'PLAYING' || beamGauge < 100) return;
+      markAttackAction();
       chargeShot.state = 'CHARGING';
       chargeShot.sourceType = sourceType;
       chargeShot.hand = handRef;
@@ -4731,6 +5895,11 @@
 
       if (gameState === 'PLAYING' && grantGauge && !fromBeam) {
         addBeamGauge(BEAM_GAUGE_PER_BLOCK);
+      }
+
+      // Phase 7-2: Track block destruction combo (within 1.2s)
+      if (gameState === 'PLAYING') {
+        recordComboBreak();
       }
 
       // Phase 6-3: Track rolling 8s block destruction window for 25-block 更地RUSH trigger
@@ -5648,9 +6817,16 @@
           }
         }
 
-        // Fire 1 missile every ~3.0s (shortened to 2.2s during 更地RUSH) toward player head
+        // Fire 1 missile every ~3.0s (shortened to 2.2s during 更地RUSH or Final Phase; 2.2s lower bound)
         if (gameState === 'PLAYING' && attackHeli.entryProgress >= 0.85) {
-          const missileInterval = rushState.active ? RUSH_MISSILE_FIRE_INTERVAL : MISSILE_FIRE_INTERVAL;
+          let missileInterval = MISSILE_FIRE_INTERVAL;
+          if (rushState.active) {
+            missileInterval = Math.min(missileInterval, RUSH_MISSILE_FIRE_INTERVAL);
+          }
+          if (finalPhaseActive) {
+            missileInterval = Math.min(missileInterval, FINAL_PHASE_MISSILE_INTERVAL);
+          }
+          missileInterval = Math.max(MIN_MISSILE_FIRE_INTERVAL, missileInterval);
           if (attackHeli.fireTimer > missileInterval) {
             attackHeli.fireTimer = missileInterval;
           }
@@ -5730,14 +6906,17 @@
     const HUD_BASE_POS = new THREE.Vector3(0, 1.62, TABLE_CENTER_Z - 0.68);
     const DESKTOP_CAM_BASE_POS = new THREE.Vector3(0, 1.56, 0.08);
     let playerShakeTimer = 0;
+    let playerShakeDuration = PLAYER_SHAKE_DURATION;
+    let playerShakeAmpMult = 1.0;
     let playerVignetteTimer = 0;
+    let playerVignetteDuration = PLAYER_VIGNETTE_DURATION;
 
     function updatePlayerDamageFeedback(dt) {
       // Screen/HUD shake decay
       if (playerShakeTimer > 0) {
         playerShakeTimer = Math.max(0, playerShakeTimer - dt);
-        const ratio = playerShakeTimer / PLAYER_SHAKE_DURATION;
-        const amp = ratio * ratio;
+        const ratio = playerShakeTimer / Math.max(0.05, playerShakeDuration);
+        const amp = ratio * ratio * playerShakeAmpMult;
         // Shake HUD in both VR and Desktop (zero VR sickness)
         hudMesh.position.set(
           HUD_BASE_POS.x + (Math.random() - 0.5) * 0.042 * amp,
@@ -5764,8 +6943,8 @@
       // Red vignette flash decay (locked to active camera right before render)
       if (playerVignetteTimer > 0) {
         playerVignetteTimer = Math.max(0, playerVignetteTimer - dt);
-        const ratio = playerVignetteTimer / PLAYER_VIGNETTE_DURATION;
-        damageVignetteMat.opacity = Math.min(0.95, Math.pow(ratio, 0.65) * 0.92);
+        const ratio = playerVignetteTimer / Math.max(0.05, playerVignetteDuration);
+        damageVignetteMat.opacity = Math.min(0.98, Math.pow(ratio, 0.58) * 0.96);
         const activeCam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
         activeCam.getWorldPosition(playerHeadPos);
         activeCam.getWorldQuaternion(playerHeadQuat);
@@ -5849,7 +7028,10 @@
         missilePool[i].group.visible = false;
       }
       playerShakeTimer = 0;
+      playerShakeDuration = PLAYER_SHAKE_DURATION;
+      playerShakeAmpMult = 1.0;
       playerVignetteTimer = 0;
+      playerVignetteDuration = PLAYER_VIGNETTE_DURATION;
       damageVignetteMesh.visible = false;
       damageVignetteMat.opacity = 0;
       hudMesh.position.copy(HUD_BASE_POS);
@@ -5965,7 +7147,14 @@
       applyRadialBlast(m.pos, MISSILE_BLAST_RADIUS, isParried ? 2.45 : 1.95, !isParried);
     }
 
-    function triggerPlayerHit(m, gaugePenalty = MISSILE_HEAD_DAMAGE_GAUGE, isMissile = true) {
+    function triggerPlayerHit(
+      m,
+      gaugePenalty = MISSILE_HEAD_DAMAGE_GAUGE,
+      isMissile = true,
+      shakeDur = PLAYER_SHAKE_DURATION,
+      shakeMult = 1.0,
+      vignetteDur = PLAYER_VIGNETTE_DURATION
+    ) {
       m.active = false;
       m.group.visible = false;
 
@@ -5987,7 +7176,7 @@
           1
         );
       } else {
-        // Penalty: -15% (missile) or -10% (tank shell) beam gauge + shake + red vignette flash
+        // Penalty: -15% (missile), -10% (tank shell), or -25% (giant bomber orb) beam gauge + shake + red vignette flash
         beamGauge = Math.max(0, beamGauge - gaugePenalty);
         if (beamGauge < 100) {
           beamReadyPlayed = false;
@@ -6001,14 +7190,21 @@
       }
       hudNeedsRedraw = true;
 
-      playerShakeTimer = PLAYER_SHAKE_DURATION;
-      playerVignetteTimer = PLAYER_VIGNETTE_DURATION;
+      if (shakeMult >= playerShakeAmpMult || playerShakeTimer <= 0) {
+        playerShakeDuration = shakeDur;
+        playerShakeAmpMult = shakeMult;
+        playerShakeTimer = shakeDur;
+      } else {
+        playerShakeTimer = Math.max(playerShakeTimer, shakeDur);
+      }
+      playerVignetteDuration = Math.max(playerVignetteDuration, vignetteDur);
+      playerVignetteTimer = Math.max(playerVignetteTimer, vignetteDur);
 
-      spawnSparksOnly(m.pos, 16, 0.95);
+      spawnSparksOnly(m.pos, shakeMult > 1.2 ? 28 : 16, shakeMult > 1.2 ? 1.35 : 0.95);
       sound.playPlayerHit();
       for (let i = 0; i < hands.length; i++) {
         if (hands[i].connected) {
-          pulseHandHaptics(hands[i], 0.95, 160, 0);
+          pulseHandHaptics(hands[i], 1.0, shakeMult > 1.2 ? 240 : 160, 0);
         }
       }
     }
@@ -6118,7 +7314,7 @@
           }
           if (hitSomething) continue;
 
-          for (let gti = 0; gti < MAX_TANKS; gti++) {
+          for (let gti = 0; gti < TANK_POOL_SIZE; gti++) {
             const gt = tanks[gti];
             if (gt.state !== 'ACTIVE') continue;
             closestPointOnSegment(m.prevPos, m.pos, gt.pos, missileTmpVec);
@@ -6261,7 +7457,7 @@
       };
     }
 
-    const tanks = [0, 1].map((idx) => createTankUnit(idx));
+    const tanks = Array.from({ length: TANK_POOL_SIZE }, (_, idx) => createTankUnit(idx));
     const tankTmpVec = new THREE.Vector3();
     const tankMuzzleWorld = new THREE.Vector3();
     const TANK_DIRS = [
@@ -6300,7 +7496,7 @@
         if (isFuelTankBlockingIntersection(nx, nz)) continue;
 
         let occupied = false;
-        for (let oi = 0; oi < MAX_TANKS; oi++) {
+        for (let oi = 0; oi < TANK_POOL_SIZE; oi++) {
           const other = tanks[oi];
           if (other === t || other.state !== 'ACTIVE') continue;
           if ((other.targetGridX === nx && other.targetGridZ === nz) || (other.gridX === nx && other.gridZ === nz)) {
@@ -6343,7 +7539,26 @@
         { gx: 0, gz: GRID_SIZE - 1, tx: 1, tz: GRID_SIZE - 1 },
         { gx: GRID_SIZE, gz: 1, tx: GRID_SIZE - 1, tz: 1 }
       ];
-      const slot = startSlots[(t.index + Math.floor(Math.random() * 2) * 2) % startSlots.length];
+      let slot = startSlots[(t.index + Math.floor(Math.random() * 2) * 2) % startSlots.length];
+      for (let attempt = 0; attempt < startSlots.length; attempt++) {
+        const candidate = startSlots[(t.index + attempt) % startSlots.length];
+        let busy = false;
+        for (let oi = 0; oi < TANK_POOL_SIZE; oi++) {
+          const other = tanks[oi];
+          if (other === t || other.state !== 'ACTIVE') continue;
+          if (
+            (other.gridX === candidate.gx && other.gridZ === candidate.gz) ||
+            (other.targetGridX === candidate.gx && other.targetGridZ === candidate.gz)
+          ) {
+            busy = true;
+            break;
+          }
+        }
+        if (!busy) {
+          slot = candidate;
+          break;
+        }
+      }
       t.state = 'ACTIVE';
       t.hp = TANK_MAX_HP;
       t.hitCooldown = 0;
@@ -6368,10 +7583,12 @@
     }
 
     function resetTanks() {
-      for (let i = 0; i < MAX_TANKS; i++) {
+      for (let i = 0; i < TANK_POOL_SIZE; i++) {
         const t = tanks[i];
         t.state = 'WAITING';
-        t.spawnTimer = TANK_SPAWN_DELAYS[i % TANK_SPAWN_DELAYS.length];
+        t.spawnTimer = i < MAX_TANKS
+          ? TANK_SPAWN_DELAYS[i % TANK_SPAWN_DELAYS.length]
+          : FINAL_PHASE_EXTRA_TANK_DELAY;
         t.hp = TANK_MAX_HP;
         t.hitCooldown = 0;
         t.hitFlash = 0;
@@ -6438,7 +7655,7 @@
 
     function damageTanksInRadius(origin, radius, amount = 1) {
       let hits = 0;
-      for (let i = 0; i < MAX_TANKS; i++) {
+      for (let i = 0; i < TANK_POOL_SIZE; i++) {
         const t = tanks[i];
         if (t.state !== 'ACTIVE') continue;
         const reach = radius + TANK_HIT_RADIUS;
@@ -6451,7 +7668,7 @@
 
     function damageTanksInSegment(segA, segB, radius, amount = 2, outHitSum = null) {
       let hits = 0;
-      for (let i = 0; i < MAX_TANKS; i++) {
+      for (let i = 0; i < TANK_POOL_SIZE; i++) {
         const t = tanks[i];
         if (t.state !== 'ACTIVE') continue;
         closestPointOnSegment(segA, segB, t.pos, tankTmpVec);
@@ -6468,7 +7685,7 @@
 
     function checkTanksFistHit(prevPos, currPos, vel, speed, handRef) {
       if (gameState !== 'PLAYING' || speed < FIST_MIN_SPEED) return;
-      for (let i = 0; i < MAX_TANKS; i++) {
+      for (let i = 0; i < TANK_POOL_SIZE; i++) {
         const t = tanks[i];
         if (t.state !== 'ACTIVE') continue;
         closestPointOnSegment(prevPos, currPos, t.pos, tankTmpVec);
@@ -6480,7 +7697,7 @@
     }
 
     function checkTanksRifleHit(segA, segB, dir) {
-      for (let i = 0; i < MAX_TANKS; i++) {
+      for (let i = 0; i < TANK_POOL_SIZE; i++) {
         const t = tanks[i];
         if (t.state !== 'ACTIVE') continue;
         closestPointOnSegment(segA, segB, t.pos, tankTmpVec);
@@ -6631,12 +7848,13 @@
 
     function updateTanks(dt, nowSec) {
       getPlayerHeadPosition(playerHeadPos);
+      const activeTankCap = finalPhaseActive ? FINAL_PHASE_MAX_TANKS : MAX_TANKS;
 
-      for (let i = 0; i < MAX_TANKS; i++) {
+      for (let i = 0; i < TANK_POOL_SIZE; i++) {
         const t = tanks[i];
 
         if (t.state === 'WAITING' || t.state === 'RESPAWNING') {
-          if (gameState === 'PLAYING') {
+          if (gameState === 'PLAYING' && i < activeTankCap) {
             t.spawnTimer -= dt;
             if (t.spawnTimer <= 0) {
               spawnTankUnit(t);
@@ -6815,7 +8033,7 @@
           }
           if (hitSomething) continue;
 
-          for (let gti = 0; gti < MAX_TANKS; gti++) {
+          for (let gti = 0; gti < TANK_POOL_SIZE; gti++) {
             const gt = tanks[gti];
             if (gt.state !== 'ACTIVE') continue;
             closestPointOnSegment(s.prevPos, s.pos, gt.pos, tankTmpVec);
@@ -7074,6 +8292,1285 @@
     }
 
     // =========================================================================
+    // Heavy Bomber Drone & Giant Parabolic Orb Attack (Phase 8-1 & 8-2)
+    // Spawns once at ~25s, high altitude (TABLE_Y + 1.15m), 3 rifle hits or
+    // Charge Shot = +2,000億円, fixed 6.0s giant orb (0.35m) with 1s telegraph
+    // =========================================================================
+    const bomberDroneGroup = new THREE.Group();
+    const droneHullMat = new THREE.MeshLambertMaterial({ color: 0x262d38, emissive: 0x0b0e14 });
+    const droneArmorMat = new THREE.MeshLambertMaterial({ color: 0x3a4352, emissive: 0x0c1018 });
+    const droneDarkMat = new THREE.MeshLambertMaterial({ color: 0x141820 });
+    const droneVisorMat = new THREE.MeshBasicMaterial({ color: 0xff3b22 });
+    const droneStrobeMat = new THREE.MeshBasicMaterial({ color: 0xffaa22 });
+    const droneRotorMat = new THREE.MeshBasicMaterial({ color: 0xcfdbf0, transparent: true, opacity: 0.72 });
+    const droneBayRingMat = new THREE.MeshBasicMaterial({ color: 0xff5a22 });
+    const droneBayPreviewMat = new THREE.MeshBasicMaterial({
+      color: 0xff4818,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    // Armored central chassis
+    const droneCoreMesh = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.052, 0.165), droneHullMat);
+    const droneTopCap = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.022, 0.128), droneArmorMat);
+    droneTopCap.position.set(0, 0.034, -0.005);
+    const droneBellyPod = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.036, 0.034, 12), droneDarkMat);
+    droneBellyPod.position.set(0, -0.038, 0);
+    const droneVisor = new THREE.Mesh(new THREE.BoxGeometry(0.096, 0.014, 0.012), droneVisorMat);
+    droneVisor.position.set(0, 0.004, 0.084);
+    const droneBayRing = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.006, 6, 16), droneBayRingMat);
+    droneBayRing.rotation.x = Math.PI * 0.5;
+    droneBayRing.position.set(0, -0.054, 0);
+    const droneBayPreviewOrb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.058, 1), droneBayPreviewMat);
+    droneBayPreviewOrb.position.set(0, -0.072, 0);
+    droneBayPreviewOrb.visible = false;
+
+    bomberDroneGroup.add(droneCoreMesh, droneTopCap, droneBellyPod, droneVisor, droneBayRing, droneBayPreviewOrb);
+
+    // 4 heavy shrouded quad-rotor arms
+    const droneArmGeo = new THREE.BoxGeometry(0.020, 0.014, 0.135);
+    const droneShroudGeo = new THREE.TorusGeometry(0.052, 0.0085, 6, 16);
+    const droneHubGeo = new THREE.CylinderGeometry(0.010, 0.012, 0.018, 8);
+    const droneBladeGeoA = new THREE.BoxGeometry(0.092, 0.0024, 0.010);
+    const droneBladeGeoB = new THREE.BoxGeometry(0.010, 0.0024, 0.092);
+    const droneStrobeGeo = new THREE.BoxGeometry(0.010, 0.010, 0.010);
+
+    const droneRotors = [];
+    const droneStrobes = [];
+    const droneArmOffsets = [
+      { x: -0.115, z: -0.095, rotY: Math.PI * 0.25 },
+      { x: 0.115, z: -0.095, rotY: -Math.PI * 0.25 },
+      { x: -0.115, z: 0.095, rotY: -Math.PI * 0.25 },
+      { x: 0.115, z: 0.095, rotY: Math.PI * 0.25 }
+    ];
+    for (let i = 0; i < droneArmOffsets.length; i++) {
+      const cfg = droneArmOffsets[i];
+      const arm = new THREE.Mesh(droneArmGeo, droneArmorMat);
+      arm.position.set(cfg.x * 0.58, 0.008, cfg.z * 0.58);
+      arm.rotation.y = cfg.rotY;
+      bomberDroneGroup.add(arm);
+
+      const shroud = new THREE.Mesh(droneShroudGeo, droneDarkMat);
+      shroud.rotation.x = Math.PI * 0.5;
+      shroud.position.set(cfg.x, 0.016, cfg.z);
+      bomberDroneGroup.add(shroud);
+
+      const rotorGroup = new THREE.Group();
+      rotorGroup.position.set(cfg.x, 0.019, cfg.z);
+      const hub = new THREE.Mesh(droneHubGeo, droneArmorMat);
+      const bA = new THREE.Mesh(droneBladeGeoA, droneRotorMat);
+      const bB = new THREE.Mesh(droneBladeGeoB, droneRotorMat);
+      rotorGroup.add(hub, bA, bB);
+      bomberDroneGroup.add(rotorGroup);
+      droneRotors.push(rotorGroup);
+
+      const strobe = new THREE.Mesh(droneStrobeGeo, droneStrobeMat);
+      strobe.position.set(cfg.x * 1.18, 0.020, cfg.z * 1.18);
+      bomberDroneGroup.add(strobe);
+      droneStrobes.push(strobe);
+    }
+
+    bomberDroneGroup.visible = false;
+    scene.add(bomberDroneGroup);
+
+    // Pre-allocated Telegraph Shadow Marker, Secondary Table Edge Marker & Parabolic Arc Line
+    const shadowMarkerTex = createShadowMarkerTexture();
+    const droneShadowMat = new THREE.MeshBasicMaterial({
+      map: shadowMarkerTex,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false
+    });
+    const droneShadowMarker = new THREE.Mesh(
+      new THREE.PlaneGeometry(DRONE_ORB_BLAST_RADIUS * 2.15, DRONE_ORB_BLAST_RADIUS * 2.15),
+      droneShadowMat
+    );
+    droneShadowMarker.rotation.x = -Math.PI * 0.5;
+    droneShadowMarker.visible = false;
+    scene.add(droneShadowMarker);
+
+    const droneTableWarnMat = new THREE.MeshBasicMaterial({
+      map: shadowMarkerTex,
+      color: 0xff7744,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false
+    });
+    const droneTableWarnMarker = new THREE.Mesh(
+      new THREE.PlaneGeometry(DRONE_ORB_BLAST_RADIUS * 1.65, DRONE_ORB_BLAST_RADIUS * 1.65),
+      droneTableWarnMat
+    );
+    droneTableWarnMarker.rotation.x = -Math.PI * 0.5;
+    droneTableWarnMarker.visible = false;
+    scene.add(droneTableWarnMarker);
+
+    const droneArcPositions = new Float32Array((DRONE_MARKER_ARC_SEGMENTS + 1) * 3);
+    const droneArcGeo = new THREE.BufferGeometry();
+    droneArcGeo.setAttribute('position', new THREE.BufferAttribute(droneArcPositions, 3));
+    const droneArcMat = new THREE.LineBasicMaterial({
+      color: 0xff5a2a,
+      transparent: true,
+      opacity: 0.75
+    });
+    const droneArcLine = new THREE.Line(droneArcGeo, droneArcMat);
+    droneArcLine.frustumCulled = false;
+    droneArcLine.visible = false;
+    scene.add(droneArcLine);
+
+    // Pooled Giant Parabolic Orbs (MAX_DRONE_ORBS = 2, diameter ~0.35m)
+    const droneOrbCoreGeo = new THREE.SphereGeometry(DRONE_ORB_RADIUS * 0.78, 16, 12);
+    const droneOrbShellGeo = new THREE.IcosahedronGeometry(DRONE_ORB_RADIUS, 2);
+    const droneOrbRingGeo = new THREE.TorusGeometry(DRONE_ORB_RADIUS * 1.08, 0.011, 8, 28);
+
+    const droneOrbPool = [];
+    for (let i = 0; i < MAX_DRONE_ORBS; i++) {
+      const group = new THREE.Group();
+      const coreMat = new THREE.MeshBasicMaterial({ color: 0x3b0806 });
+      const shellMat = new THREE.MeshBasicMaterial({
+        color: 0xff4418,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xffbb33,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const coreMesh = new THREE.Mesh(droneOrbCoreGeo, coreMat);
+      const shellMesh = new THREE.Mesh(droneOrbShellGeo, shellMat);
+      const ringMesh = new THREE.Mesh(droneOrbRingGeo, ringMat);
+      group.add(coreMesh, shellMesh, ringMesh);
+      group.visible = false;
+      scene.add(group);
+
+      droneOrbPool.push({
+        active: false,
+        state: 'ENEMY', // 'ENEMY' | 'REFLECTED'
+        group,
+        coreMat,
+        shellMat,
+        ringMat,
+        shellMesh,
+        ringMesh,
+        pos: new THREE.Vector3(),
+        prevPos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        impactPos: new THREE.Vector3(),
+        tableWarnPos: new THREE.Vector3(),
+        impactOnTable: true,
+        age: 0,
+        passedHead: false,
+        trailAcc: 0
+      });
+    }
+
+    const droneTmpVec = new THREE.Vector3();
+    const droneBayWorldPos = new THREE.Vector3();
+    const droneHeadTmp = new THREE.Vector3();
+    const droneImpactTmp = new THREE.Vector3();
+    const droneTableCrossTmp = new THREE.Vector3();
+    const droneReflectTargetTmp = new THREE.Vector3();
+    const droneEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+    const bomberDrone = {
+      state: 'WAITING', // 'WAITING' | 'FLYING' | 'CRASHING' | 'GONE'
+      patrolAngle: 0,
+      flightTime: 0,
+      entryProgress: 0,
+      pos: new THREE.Vector3(),
+      vel: new THREE.Vector3(),
+      quat: new THREE.Quaternion(),
+      angVel: new THREE.Vector3(),
+      rotorAngle: 0,
+      rifleHits: 0,
+      hitFlash: 0,
+      smokeAcc: 0,
+      crashTimer: 0,
+      crashMaxTime: DRONE_CRASH_MAX_TIME,
+      fireTimer: DRONE_FIRST_FIRE_DELAY,
+      telegraphActive: false,
+      telegraphTarget: new THREE.Vector3(),
+      telegraphVel: new THREE.Vector3(),
+      telegraphImpactPos: new THREE.Vector3(),
+      telegraphTableWarnPos: new THREE.Vector3(),
+      telegraphOnTable: true
+    };
+
+    function computeParabolaVelocity(origin, target, flightTime, gravity, outVel) {
+      const t = Math.max(0.15, flightTime);
+      outVel.set(
+        (target.x - origin.x) / t,
+        (target.y - origin.y - 0.5 * gravity * t * t) / t,
+        (target.z - origin.z) / t
+      );
+      return outVel;
+    }
+
+    function solveParabolaGroundImpact(origin, vel, gravity, outImpact, outTableWarn) {
+      // Solve 0.5 * g * t^2 + vy * t + (y0 - TABLE_Y) = 0 for descending root (g < 0)
+      const dyTable = origin.y - TABLE_Y;
+      const discTable = vel.y * vel.y - 2 * gravity * dyTable;
+      let tTable = DRONE_ORB_FLIGHT_TIME + 0.3;
+      if (discTable >= 0) {
+        tTable = (-vel.y - Math.sqrt(discTable)) / gravity;
+      }
+      const xTable = origin.x + vel.x * tTable;
+      const zTable = origin.z + vel.z * tTable;
+      const onTable =
+        Math.abs(xTable) <= TABLE_HALF &&
+        Math.abs(zTable - TABLE_CENTER_Z) <= TABLE_HALF;
+
+      if (onTable) {
+        outImpact.set(xTable, TABLE_Y + 0.008, zTable);
+        outTableWarn.copy(outImpact);
+        return { onTable: true, impactTime: tTable };
+      }
+
+      // Trajectory clears table front edge -> solve floor impact (y = 0.014)
+      const floorY = 0.014;
+      const dyFloor = origin.y - floorY;
+      const discFloor = vel.y * vel.y - 2 * gravity * dyFloor;
+      let tFloor = tTable + 0.35;
+      if (discFloor >= 0) {
+        tFloor = (-vel.y - Math.sqrt(discFloor)) / gravity;
+      }
+      const xFloor = origin.x + vel.x * tFloor;
+      const zFloor = origin.z + vel.z * tFloor;
+      outImpact.set(xFloor, floorY, zFloor);
+
+      // Compute visible warning shadow along front table edge directly beneath the incoming flight line
+      const clampedX = Math.max(-TABLE_HALF + 0.06, Math.min(TABLE_HALF - 0.06, xTable));
+      const clampedZ = Math.max(TABLE_CENTER_Z - TABLE_HALF + 0.06, Math.min(TABLE_CENTER_Z + TABLE_HALF - 0.05, zTable));
+      outTableWarn.set(clampedX, TABLE_Y + 0.008, clampedZ);
+      return { onTable: false, impactTime: tFloor };
+    }
+
+    function updateDroneArcVisual(origin, vel, gravity, totalTime) {
+      const posAttr = droneArcGeo.attributes.position;
+      for (let i = 0; i <= DRONE_MARKER_ARC_SEGMENTS; i++) {
+        const frac = i / DRONE_MARKER_ARC_SEGMENTS;
+        const t = frac * totalTime;
+        posAttr.setXYZ(
+          i,
+          origin.x + vel.x * t,
+          Math.max(0.015, origin.y + vel.y * t + 0.5 * gravity * t * t),
+          origin.z + vel.z * t
+        );
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    function cancelDroneTelegraph() {
+      bomberDrone.telegraphActive = false;
+      droneBayPreviewOrb.visible = false;
+      droneBayRingMat.color.setHex(0xff5a22);
+      droneArcLine.visible = false;
+      // Only hide shadow markers if no enemy orb is currently airborne
+      let hasEnemyOrb = false;
+      for (let i = 0; i < MAX_DRONE_ORBS; i++) {
+        if (droneOrbPool[i].active && droneOrbPool[i].state === 'ENEMY') {
+          hasEnemyOrb = true;
+          break;
+        }
+      }
+      if (!hasEnemyOrb) {
+        droneShadowMarker.visible = false;
+        droneTableWarnMarker.visible = false;
+      }
+    }
+
+    function clearDroneOrbs() {
+      for (let i = 0; i < MAX_DRONE_ORBS; i++) {
+        droneOrbPool[i].active = false;
+        droneOrbPool[i].group.visible = false;
+      }
+      droneShadowMarker.visible = false;
+      droneTableWarnMarker.visible = false;
+      droneArcLine.visible = false;
+    }
+
+    function resetBomberDrone() {
+      bomberDrone.state = 'WAITING';
+      bomberDrone.patrolAngle = 0;
+      bomberDrone.flightTime = 0;
+      bomberDrone.entryProgress = 0;
+      bomberDrone.vel.set(0, 0, 0);
+      bomberDrone.angVel.set(0, 0, 0);
+      bomberDrone.rotorAngle = 0;
+      bomberDrone.rifleHits = 0;
+      bomberDrone.hitFlash = 0;
+      bomberDrone.smokeAcc = 0;
+      bomberDrone.crashTimer = 0;
+      bomberDrone.crashMaxTime = DRONE_CRASH_MAX_TIME;
+      bomberDrone.fireTimer = DRONE_FIRST_FIRE_DELAY;
+      bomberDrone.telegraphActive = false;
+      droneHullMat.emissive.setHex(0x0b0e14);
+      droneArmorMat.emissive.setHex(0x0c1018);
+      droneBayRingMat.color.setHex(0xff5a22);
+      droneBayPreviewOrb.visible = false;
+      bomberDroneGroup.visible = false;
+      clearDroneOrbs();
+    }
+
+    function syncBomberDronePose(nowSec) {
+      const entryFrac = Math.min(1, bomberDrone.entryProgress);
+      const ease = 1 - Math.pow(1 - entryFrac, 2.4);
+      const a = bomberDrone.patrolAngle;
+
+      const px = Math.sin(a) * DRONE_PATROL_RADIUS_X;
+      const pz = DRONE_CENTER_Z + Math.sin(a * 2.0) * DRONE_PATROL_RADIUS_Z * 0.5 + (1 - ease) * DRONE_ENTRY_START_OFFSET_Z;
+      const py = TABLE_Y + DRONE_ALTITUDE + Math.sin(bomberDrone.flightTime * 1.35) * DRONE_ALTITUDE_BOB + (1 - ease) * DRONE_ENTRY_START_OFFSET_Y;
+
+      bomberDrone.pos.set(px, py, pz);
+
+      // Gentle banking as it cruises slowly overhead, always facing forward toward the city/player
+      const roll = -Math.cos(a) * 0.09;
+      const pitch = 0.08 + Math.sin(bomberDrone.flightTime * 1.1) * 0.04;
+      const yaw = Math.atan2(-px * 0.35, 0.9);
+      droneEuler.set(pitch, yaw, roll);
+      bomberDrone.quat.setFromEuler(droneEuler);
+
+      bomberDroneGroup.position.copy(bomberDrone.pos);
+      bomberDroneGroup.quaternion.copy(bomberDrone.quat);
+    }
+
+    function spawnDroneOrb() {
+      let slot = null;
+      for (let i = 0; i < MAX_DRONE_ORBS; i++) {
+        if (!droneOrbPool[i].active) {
+          slot = droneOrbPool[i];
+          break;
+        }
+      }
+      if (!slot) return;
+
+      droneBayWorldPos.set(0, -0.072, 0).applyQuaternion(bomberDrone.quat).add(bomberDrone.pos);
+
+      slot.active = true;
+      slot.state = 'ENEMY';
+      slot.pos.copy(droneBayWorldPos);
+      slot.prevPos.copy(droneBayWorldPos);
+      slot.vel.copy(bomberDrone.telegraphVel);
+      slot.impactPos.copy(bomberDrone.telegraphImpactPos);
+      slot.tableWarnPos.copy(bomberDrone.telegraphTableWarnPos);
+      slot.impactOnTable = bomberDrone.telegraphOnTable;
+      slot.age = 0;
+      slot.passedHead = false;
+      slot.trailAcc = 0;
+
+      // Fiery crimson-orange enemy giant orb visuals
+      slot.coreMat.color.setHex(0x3b0806);
+      slot.shellMat.color.setHex(0xff4418);
+      slot.shellMat.opacity = 0.76;
+      slot.ringMat.color.setHex(0xffbb33);
+      slot.group.position.copy(slot.pos);
+      slot.group.scale.setScalar(1.0);
+      slot.group.visible = true;
+
+      bomberDrone.telegraphActive = false;
+      droneBayPreviewOrb.visible = false;
+      droneBayRingMat.color.setHex(0xff5a22);
+      droneArcLine.visible = false;
+
+      spawnSparksOnly(droneBayWorldPos, 20, 1.15);
+      spawnShockwave(droneBayWorldPos, UP_AXIS, 0.03, 0.24, 0.28, 0xff5a22);
+      sound.playDroneOrbLaunch();
+    }
+
+    function crashBomberDrone(hitDir, instantFromCharge = false) {
+      if (bomberDrone.state !== 'FLYING') return;
+      cancelDroneTelegraph();
+      bomberDrone.state = 'CRASHING';
+      bomberDrone.crashTimer = 0;
+      bomberDrone.crashMaxTime = instantFromCharge ? 0.85 : DRONE_CRASH_MAX_TIME;
+      bomberDrone.smokeAcc = 0;
+
+      const push = instantFromCharge ? 0.95 : 0.45;
+      bomberDrone.vel.set(
+        hitDir.x * push + (Math.random() - 0.5) * 0.28,
+        instantFromCharge ? -0.35 : 0.12,
+        hitDir.z * push + (Math.random() - 0.5) * 0.28
+      );
+      const spinSign = Math.random() < 0.5 ? 1 : -1;
+      bomberDrone.angVel.set(
+        (Math.random() - 0.5) * 5.2,
+        spinSign * (11.0 + Math.random() * 4.5),
+        (Math.random() - 0.5) * 5.2
+      );
+
+      spawnBurst(bomberDrone.pos, bomberDrone.vel, 1.8);
+      spawnSparksOnly(bomberDrone.pos, 30, 1.45);
+      spawnShockwave(bomberDrone.pos, UP_AXIS, 0.04, 0.34, 0.32, 0xff7733);
+      sound.playDroneCrash();
+    }
+
+    function explodeBomberDrone() {
+      bomberDrone.state = 'GONE';
+      bomberDroneGroup.visible = false;
+
+      spawnBlastBurst(bomberDrone.pos, bomberDrone.pos, 2.3);
+      spawnShockwave(bomberDrone.pos, UP_AXIS, 0.05, 0.54, 0.48, 0xff5522);
+      spawnShockwave(bomberDrone.pos, UP_AXIS, 0.04, 0.42, 0.38, 0xffcc44);
+      spawnShockwave(bomberDrone.pos, NEG_Z, 0.04, 0.38, 0.34, 0xffffff);
+
+      blastFlashLight.position.copy(bomberDrone.pos);
+      blastFlashLight.color.setHex(0xff8833);
+      blastFlashLight.visible = true;
+      blastFlashIntensity = Math.max(blastFlashIntensity, 11.5);
+
+      for (let i = 0; i < 34; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const spd = 1.2 + Math.random() * 2.8;
+        spawnChargeParticle(
+          bomberDrone.pos.x, bomberDrone.pos.y, bomberDrone.pos.z,
+          Math.sin(phi) * Math.cos(theta) * spd,
+          Math.cos(phi) * spd,
+          Math.sin(phi) * Math.sin(theta) * spd,
+          0.012 + Math.random() * 0.015,
+          0.26 + Math.random() * 0.34
+        );
+      }
+
+      sound.playDroneExplosion();
+      for (let i = 0; i < hands.length; i++) {
+        if (hands[i].connected) {
+          pulseHandHaptics(hands[i], 0.92, 160, 0);
+        }
+      }
+
+      if (gameState === 'PLAYING') {
+        const added = addDamageScore(DRONE_REWARD_DAMAGE);
+        hudPulse = 1.0;
+        hudNeedsRedraw = true;
+        showHudPopup(
+          'BOMBER DRONE DOWN!!',
+          `大型爆撃ドローン撃墜  +${added.toLocaleString('ja-JP')}億円!!`,
+          2.4,
+          '#ffaa44',
+          'rgba(255, 130, 35, 0.98)',
+          2
+        );
+      }
+    }
+
+    function hitBomberDroneByRifle(hitDir) {
+      if (gameState !== 'PLAYING' || bomberDrone.state !== 'FLYING') return false;
+      bomberDrone.rifleHits++;
+      bomberDrone.hitFlash = DRONE_HIT_FLASH_DURATION;
+      spawnSparksOnly(bomberDrone.pos, 20, 1.25);
+      if (bomberDrone.rifleHits >= DRONE_RIFLE_HITS_TO_KILL) {
+        crashBomberDrone(hitDir, false);
+      } else {
+        sound.playDroneHit();
+      }
+      return true;
+    }
+
+    function checkBomberDroneRifleHit(segA, segB, dir) {
+      if (gameState !== 'PLAYING' || bomberDrone.state !== 'FLYING') return false;
+      closestPointOnSegment(segA, segB, bomberDrone.pos, droneTmpVec);
+      const hitR = RIFLE_HIT_RADIUS + DRONE_HIT_RADIUS;
+      if (bomberDrone.pos.distanceToSquared(droneTmpVec) <= hitR * hitR) {
+        return hitBomberDroneByRifle(dir);
+      }
+      return false;
+    }
+
+    function checkBomberDroneChargeHit(segA, segB, blastRadius = CHARGE_BLAST_RADIUS) {
+      if (gameState !== 'PLAYING' || bomberDrone.state !== 'FLYING') return false;
+      closestPointOnSegment(segA, segB, bomberDrone.pos, droneTmpVec);
+      const hitR = blastRadius + DRONE_HIT_RADIUS;
+      if (bomberDrone.pos.distanceToSquared(droneTmpVec) <= hitR * hitR) {
+        crashBomberDrone(chargeShot.dir, true);
+        return true;
+      }
+      return false;
+    }
+
+    function updateBomberDrone(dt, nowSec) {
+      if (bomberDrone.state === 'GONE') return;
+
+      if (bomberDrone.state === 'WAITING') {
+        if (gameState === 'PLAYING' && (GAME_DURATION - timeLeft) >= DRONE_SPAWN_TIME) {
+          bomberDrone.state = 'FLYING';
+          bomberDrone.patrolAngle = (Math.random() < 0.5 ? 0 : Math.PI);
+          bomberDrone.flightTime = 0;
+          bomberDrone.entryProgress = 0;
+          bomberDrone.rifleHits = 0;
+          bomberDrone.hitFlash = 0;
+          bomberDrone.smokeAcc = 0;
+          bomberDrone.fireTimer = DRONE_FIRST_FIRE_DELAY;
+          bomberDrone.telegraphActive = false;
+          bomberDroneGroup.visible = true;
+          syncBomberDronePose(nowSec);
+          sound.playDroneArrival();
+          showHudPopup(
+            'WARNING: BOMBER DRONE',
+            '高空大型ドローン出現！ 巨弾は両拳バリアで反射せよ',
+            2.4,
+            '#ff7044',
+            'rgba(255, 70, 35, 0.96)',
+            1
+          );
+        }
+        return;
+      }
+
+      // Spin 4 heavy shrouded rotors & blink warning strobes
+      bomberDrone.rotorAngle += dt * (bomberDrone.state === 'CRASHING' ? DRONE_ROTOR_SPIN_SPEED * 0.45 : DRONE_ROTOR_SPIN_SPEED);
+      for (let i = 0; i < droneRotors.length; i++) {
+        droneRotors[i].rotation.y = (i % 2 === 0 ? 1 : -1) * bomberDrone.rotorAngle;
+      }
+      const strobeOn = Math.sin(nowSec * 14.0) > 0.1;
+      for (let i = 0; i < droneStrobes.length; i++) {
+        droneStrobes[i].visible = strobeOn;
+      }
+
+      if (bomberDrone.hitFlash > 0) {
+        bomberDrone.hitFlash = Math.max(0, bomberDrone.hitFlash - dt);
+        droneHullMat.emissive.setRGB(0.95, 0.28, 0.08);
+        droneArmorMat.emissive.setRGB(0.95, 0.36, 0.12);
+      } else {
+        droneHullMat.emissive.setHex(0x0b0e14);
+        droneArmorMat.emissive.setHex(0x0c1018);
+      }
+
+      if (bomberDrone.state === 'FLYING') {
+        bomberDrone.flightTime += dt;
+        if (bomberDrone.entryProgress < 1) {
+          bomberDrone.entryProgress = Math.min(1, bomberDrone.entryProgress + dt / DRONE_ENTRY_DURATION);
+        }
+        bomberDrone.patrolAngle = (bomberDrone.patrolAngle + DRONE_PATROL_SPEED * dt) % (Math.PI * 2);
+        syncBomberDronePose(nowSec);
+
+        // Emit smoke & sparks after taking rifle damage
+        if (bomberDrone.rifleHits > 0) {
+          bomberDrone.smokeAcc += dt * (bomberDrone.rifleHits * 14);
+          while (bomberDrone.smokeAcc >= 1) {
+            bomberDrone.smokeAcc -= 1;
+            spawnHeliSmoke(bomberDrone.pos);
+            if (Math.random() < 0.45) {
+              spawnSparksOnly(bomberDrone.pos, 1, 0.6);
+            }
+          }
+        }
+
+        // Fixed 6.0s attack interval (strictly unchanged even during Final Phase or RUSH)
+        if (gameState === 'PLAYING' && bomberDrone.entryProgress >= 0.85) {
+          bomberDrone.fireTimer -= dt;
+          if (bomberDrone.fireTimer <= DRONE_TELEGRAPH_TIME && !bomberDrone.telegraphActive) {
+            bomberDrone.telegraphActive = true;
+            getPlayerHeadPosition(droneHeadTmp);
+            bomberDrone.telegraphTarget.set(
+              droneHeadTmp.x + (Math.random() - 0.5) * 2 * DRONE_ORB_AIM_JITTER,
+              droneHeadTmp.y,
+              droneHeadTmp.z + (Math.random() - 0.5) * 2 * DRONE_ORB_AIM_JITTER
+            );
+            sound.playDroneTelegraph();
+          }
+
+          if (bomberDrone.telegraphActive) {
+            const teleFrac = Math.max(0, Math.min(1, 1 - bomberDrone.fireTimer / DRONE_TELEGRAPH_TIME));
+            droneBayWorldPos.set(0, -0.072, 0).applyQuaternion(bomberDrone.quat).add(bomberDrone.pos);
+
+            computeParabolaVelocity(
+              droneBayWorldPos,
+              bomberDrone.telegraphTarget,
+              DRONE_ORB_FLIGHT_TIME,
+              DRONE_ORB_GRAVITY,
+              bomberDrone.telegraphVel
+            );
+            const impactInfo = solveParabolaGroundImpact(
+              droneBayWorldPos,
+              bomberDrone.telegraphVel,
+              DRONE_ORB_GRAVITY,
+              bomberDrone.telegraphImpactPos,
+              bomberDrone.telegraphTableWarnPos
+            );
+            bomberDrone.telegraphOnTable = impactInfo.onTable;
+
+            // Swell glowing preview orb in belly & flash emitter ring
+            droneBayPreviewOrb.visible = true;
+            const orbScale = 0.25 + teleFrac * 0.95 + Math.sin(nowSec * 38.0) * 0.08;
+            droneBayPreviewOrb.scale.setScalar(orbScale);
+            const ringPulse = 0.5 + 0.5 * Math.sin(nowSec * 34.0);
+            droneBayRingMat.color.setRGB(1.0, 0.25 + ringPulse * 0.72, 0.08);
+
+            // Show predicted impact shadow marker & parabolic warning arc
+            droneShadowMarker.position.copy(bomberDrone.telegraphImpactPos);
+            const markerPulse = 0.88 + 0.16 * Math.sin(nowSec * 24.0);
+            droneShadowMarker.scale.setScalar((0.65 + teleFrac * 0.35) * markerPulse);
+            droneShadowMarker.rotation.z = nowSec * 1.8;
+            droneShadowMat.opacity = 0.55 + teleFrac * 0.42;
+            droneShadowMarker.visible = true;
+
+            if (!impactInfo.onTable) {
+              droneTableWarnMarker.position.copy(bomberDrone.telegraphTableWarnPos);
+              droneTableWarnMarker.scale.setScalar((0.72 + teleFrac * 0.28) * markerPulse);
+              droneTableWarnMarker.rotation.z = -nowSec * 2.2;
+              droneTableWarnMat.opacity = 0.48 + teleFrac * 0.42;
+              droneTableWarnMarker.visible = true;
+            } else {
+              droneTableWarnMarker.visible = false;
+            }
+
+            updateDroneArcVisual(droneBayWorldPos, bomberDrone.telegraphVel, DRONE_ORB_GRAVITY, impactInfo.impactTime);
+            droneArcMat.opacity = 0.42 + teleFrac * 0.50;
+            droneArcLine.visible = true;
+          }
+
+          if (bomberDrone.fireTimer <= 0) {
+            spawnDroneOrb();
+            bomberDrone.fireTimer = DRONE_FIRE_INTERVAL;
+          }
+        }
+      } else if (bomberDrone.state === 'CRASHING') {
+        bomberDrone.crashTimer += dt;
+        bomberDrone.vel.y += GRAVITY * DRONE_CRASH_GRAVITY_MULT * dt;
+        bomberDrone.pos.addScaledVector(bomberDrone.vel, dt);
+
+        const angSpd = bomberDrone.angVel.length();
+        if (angSpd > 0.001) {
+          tmpAxis.copy(bomberDrone.angVel).multiplyScalar(1 / angSpd);
+          tmpDeltaQ.setFromAxisAngle(tmpAxis, angSpd * dt);
+          bomberDrone.quat.premultiply(tmpDeltaQ).normalize();
+        }
+
+        bomberDroneGroup.position.copy(bomberDrone.pos);
+        bomberDroneGroup.quaternion.copy(bomberDrone.quat);
+
+        bomberDrone.smokeAcc += dt * 55;
+        while (bomberDrone.smokeAcc >= 1) {
+          bomberDrone.smokeAcc -= 1;
+          spawnHeliSmoke(bomberDrone.pos);
+          spawnSparksOnly(bomberDrone.pos, 2, 0.85);
+        }
+
+        const overTable =
+          Math.abs(bomberDrone.pos.x) <= TABLE_HALF + 0.08 &&
+          Math.abs(bomberDrone.pos.z - TABLE_CENTER_Z) <= TABLE_HALF + 0.08;
+        const hitGround = overTable
+          ? (bomberDrone.pos.y <= TABLE_Y + 0.05)
+          : (bomberDrone.pos.y <= TABLE_Y - 0.18);
+
+        if (hitGround || bomberDrone.crashTimer >= bomberDrone.crashMaxTime) {
+          if (overTable && bomberDrone.pos.y < TABLE_Y + 0.05) {
+            bomberDrone.pos.y = TABLE_Y + 0.05;
+          }
+          explodeBomberDrone();
+        }
+      }
+    }
+
+    function explodeDroneOrb(orb, isReflected) {
+      orb.active = false;
+      orb.group.visible = false;
+
+      // Hide airborne shadow markers if no other enemy orb or active telegraph needs them
+      if (!bomberDrone.telegraphActive) {
+        let anyEnemyOrb = false;
+        for (let i = 0; i < MAX_DRONE_ORBS; i++) {
+          if (droneOrbPool[i].active && droneOrbPool[i].state === 'ENEMY') {
+            anyEnemyOrb = true;
+            break;
+          }
+        }
+        if (!anyEnemyOrb) {
+          droneShadowMarker.visible = false;
+          droneTableWarnMarker.visible = false;
+        }
+      }
+
+      spawnBlastBurst(orb.pos, orb.pos, isReflected ? 2.1 : 1.75);
+      spawnShockwave(orb.pos, UP_AXIS, 0.035, DRONE_ORB_BLAST_RADIUS * 1.75, 0.42, isReflected ? 0x66f0ff : 0xff5522);
+      spawnShockwave(orb.pos, UP_AXIS, 0.028, DRONE_ORB_BLAST_RADIUS * 1.32, 0.32, isReflected ? 0xfff088 : 0xffaa33);
+
+      blastFlashLight.position.set(orb.pos.x, orb.pos.y + 0.04, orb.pos.z);
+      blastFlashLight.color.setHex(isReflected ? 0x99f2ff : 0xff6622);
+      blastFlashLight.visible = true;
+      blastFlashIntensity = Math.max(blastFlashIntensity, isReflected ? 10.5 : 8.5);
+
+      for (let i = 0; i < (isReflected ? 26 : 16); i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const spd = 1.0 + Math.random() * 2.2;
+        spawnChargeParticle(
+          orb.pos.x, orb.pos.y, orb.pos.z,
+          Math.sin(phi) * Math.cos(theta) * spd,
+          Math.abs(Math.cos(phi)) * spd,
+          Math.sin(phi) * Math.sin(theta) * spd,
+          0.010 + Math.random() * 0.012,
+          0.22 + Math.random() * 0.26
+        );
+      }
+
+      sound.playDroneOrbExplosion(isReflected);
+
+      // Reflected orb = player attack (normal damage + normal gauge: fromBeam=false);
+      // Enemy orb hitting city = damage added, NO gauge refill (fromBeam=true), tower takes 1 crack.
+      applyRadialBlast(
+        orb.pos,
+        DRONE_ORB_BLAST_RADIUS,
+        isReflected ? DRONE_ORB_REFLECT_BLAST_FORCE : DRONE_ORB_BLAST_FORCE,
+        !isReflected
+      );
+    }
+
+    // =========================================================================
+    // Dual-Hand Energy Barrier (Phase 8-3 & 8-4)
+    // Controllers <= 12cm -> 0.25s deploy -> 0.28m circular shield (3.0s max, 2.0s CD)
+    // Reflects Giant Drone Orb back into city as player attack; missiles & shells pass through
+    // =========================================================================
+    const barrierTex = createBarrierTexture();
+    const barrierGroup = new THREE.Group();
+    const barrierDiscMat = new THREE.MeshBasicMaterial({
+      map: barrierTex,
+      color: 0x62e8ff,
+      transparent: true,
+      opacity: 0.78,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const barrierRimMat = new THREE.MeshBasicMaterial({
+      color: 0xbef8ff,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const barrierInnerRingMat = new THREE.MeshBasicMaterial({
+      color: 0x55d8ff,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const barrierDiscMesh = new THREE.Mesh(new THREE.CircleGeometry(BARRIER_RADIUS, 36), barrierDiscMat);
+    const barrierRimMesh = new THREE.Mesh(new THREE.TorusGeometry(BARRIER_RADIUS, 0.0085, 8, 40), barrierRimMat);
+    const barrierInnerRingMesh = new THREE.Mesh(new THREE.TorusGeometry(BARRIER_RADIUS * 0.62, 0.0045, 6, 32), barrierInnerRingMat);
+    barrierGroup.add(barrierDiscMesh, barrierRimMesh, barrierInnerRingMesh);
+    barrierGroup.visible = false;
+    scene.add(barrierGroup);
+
+    const barrierLight = new THREE.PointLight(0x55e6ff, 0, 1.8, 1.5);
+    barrierLight.visible = false;
+    scene.add(barrierLight);
+
+    const barrierMidTmp = new THREE.Vector3();
+    const barrierDirTmp = new THREE.Vector3();
+    const barrierHeadTmp = new THREE.Vector3();
+    const barrierPlaneTmp = new THREE.Vector3();
+    const barrierRadialTmp = new THREE.Vector3();
+    const POS_Z = new THREE.Vector3(0, 0, 1);
+
+    function resetBarrier() {
+      barrier.state = 'READY';
+      barrier.deployTimer = 0;
+      barrier.activeTimer = 0;
+      barrier.cooldownTimer = 0;
+      barrier.reflectFlash = 0;
+      barrier.slamGraceTimer = 0;
+      barrier.desktopHeld = false;
+      barrierGroup.visible = false;
+      barrierLight.visible = false;
+      barrierLight.intensity = 0;
+      hudNeedsRedraw = true;
+    }
+
+    function isHandInTableSlamMotion(h) {
+      if (!h.connected || !h.hasPrev) return false;
+      const overTable =
+        Math.abs(h.currPos.x) <= TABLE_HALF + FINISHER_TABLE_XZ_MARGIN &&
+        Math.abs(h.currPos.z - TABLE_CENTER_Z) <= TABLE_HALF + FINISHER_TABLE_XZ_MARGIN;
+      const nearTableY =
+        h.currPos.y >= FINISHER_TABLE_Y_MIN &&
+        h.currPos.y <= FINISHER_TABLE_Y_MAX;
+      if (!overTable || !nearTableY) return false;
+      return h.vel.y <= FINISHER_MIN_DOWN_VEL && h.vel.length() >= FINISHER_MIN_SPEED;
+    }
+
+    function updateBarrier(simDt, rawDt, nowSec) {
+      if (barrier.slamGraceTimer > 0) {
+        barrier.slamGraceTimer = Math.max(0, barrier.slamGraceTimer - rawDt);
+      }
+      if (barrier.reflectFlash > 0) {
+        barrier.reflectFlash = Math.max(0, barrier.reflectFlash - rawDt);
+      }
+
+      if (gameState !== 'PLAYING') {
+        if (barrier.state !== 'READY' || barrierGroup.visible) {
+          resetBarrier();
+        }
+        return;
+      }
+
+      let wantsBarrier = false;
+      if (renderer.xr.isPresenting) {
+        const h0 = hands[0];
+        const h1 = hands[1];
+        if (h0.connected && h1.connected && h0.hasPrev && h1.hasPrev) {
+          const handDist = h0.currPos.distanceTo(h1.currPos);
+          const threshold = (barrier.state === 'DEPLOYING' || barrier.state === 'ACTIVE')
+            ? BARRIER_MAINTAIN_DIST
+            : BARRIER_HAND_DIST;
+          const slammingDown = isHandInTableSlamMotion(h0) || isHandInTableSlamMotion(h1);
+          wantsBarrier = handDist <= threshold && (barrier.state !== 'READY' || !slammingDown);
+
+          if (wantsBarrier || barrier.state === 'DEPLOYING' || barrier.state === 'ACTIVE') {
+            barrierMidTmp.addVectors(h0.currPos, h1.currPos).multiplyScalar(0.5);
+            getPlayerHeadPosition(barrierHeadTmp);
+            barrierDirTmp.subVectors(barrierMidTmp, barrierHeadTmp);
+            if (barrierDirTmp.lengthSq() < 0.0025) {
+              const activeCam = renderer.xr.getCamera();
+              activeCam.getWorldQuaternion(playerHeadQuat);
+              barrierDirTmp.copy(NEG_Z).applyQuaternion(playerHeadQuat);
+            }
+            barrierDirTmp.normalize();
+            barrier.normal.copy(barrierDirTmp);
+            barrier.pos.copy(barrierMidTmp).addScaledVector(barrier.normal, BARRIER_FORWARD_OFFSET);
+          }
+        }
+      } else {
+        wantsBarrier = barrier.desktopHeld;
+        if (wantsBarrier || barrier.state === 'DEPLOYING' || barrier.state === 'ACTIVE') {
+          camera.getWorldPosition(barrierHeadTmp);
+          camera.getWorldDirection(barrierDirTmp);
+          barrier.normal.copy(barrierDirTmp).normalize();
+          barrier.pos.copy(barrierHeadTmp).addScaledVector(barrier.normal, BARRIER_DESKTOP_DIST);
+        }
+      }
+
+      const prevState = barrier.state;
+      if (barrier.state === 'READY') {
+        if (wantsBarrier) {
+          barrier.state = 'DEPLOYING';
+          barrier.deployTimer = 0;
+          // Cancel any in-progress Charge Shot or desktop swipe, and clear slam timestamps
+          if (chargeShot.state === 'CHARGING') {
+            cancelChargeShot();
+            if (pointerMode === 'charge') pointerMode = 'cancelled';
+          }
+          desktopFist.active = false;
+          desktopFist.mesh.visible = false;
+          hands[0].slamTimestamp = -999;
+          hands[1].slamTimestamp = -999;
+          // Note: Barrier deployment is intentionally NOT counted as an attack action for passive recovery
+          sound.playBarrierDeploy();
+          for (let i = 0; i < hands.length; i++) {
+            if (hands[i].connected) pulseHandHaptics(hands[i], 0.35, 45, 0);
+          }
+        }
+      } else if (barrier.state === 'DEPLOYING') {
+        hands[0].slamTimestamp = -999;
+        hands[1].slamTimestamp = -999;
+        if (!wantsBarrier) {
+          barrier.state = 'READY';
+          barrier.deployTimer = 0;
+          barrier.slamGraceTimer = BARRIER_SLAM_GRACE_TIME;
+        } else {
+          barrier.deployTimer += simDt;
+          if (barrier.deployTimer >= BARRIER_DEPLOY_TIME) {
+            barrier.state = 'ACTIVE';
+            barrier.deployTimer = BARRIER_DEPLOY_TIME;
+            barrier.activeTimer = BARRIER_MAX_DURATION;
+            for (let i = 0; i < hands.length; i++) {
+              if (hands[i].connected) pulseHandHaptics(hands[i], 0.55, 65, 0);
+            }
+          }
+        }
+      } else if (barrier.state === 'ACTIVE') {
+        hands[0].slamTimestamp = -999;
+        hands[1].slamTimestamp = -999;
+        barrier.activeTimer = Math.max(0, barrier.activeTimer - simDt);
+        if (!wantsBarrier || barrier.activeTimer <= 0) {
+          barrier.state = 'COOLDOWN';
+          barrier.activeTimer = 0;
+          barrier.cooldownTimer = BARRIER_COOLDOWN;
+          barrier.slamGraceTimer = BARRIER_SLAM_GRACE_TIME;
+          sound.playBarrierClose();
+        }
+      } else if (barrier.state === 'COOLDOWN') {
+        barrier.cooldownTimer = Math.max(0, barrier.cooldownTimer - simDt);
+        if (barrier.cooldownTimer <= 0) {
+          barrier.state = 'READY';
+          barrier.cooldownTimer = 0;
+        }
+      }
+
+      if (barrier.state !== prevState) {
+        hudNeedsRedraw = true;
+      }
+
+      // Update translucent circular shield visuals
+      if (barrier.state === 'DEPLOYING' || barrier.state === 'ACTIVE') {
+        barrierGroup.visible = true;
+        barrierGroup.position.copy(barrier.pos);
+        barrierGroup.quaternion.setFromUnitVectors(POS_Z, barrier.normal);
+
+        const reflectFrac = barrier.reflectFlash / BARRIER_REFLECT_FLASH_DURATION;
+        if (barrier.state === 'DEPLOYING') {
+          const frac = Math.max(0, Math.min(1, barrier.deployTimer / BARRIER_DEPLOY_TIME));
+          const easeScale = 0.16 + 0.84 * (1 - Math.pow(1 - frac, 2.2));
+          barrierGroup.scale.setScalar(easeScale);
+          barrierDiscMat.opacity = 0.25 + frac * 0.50;
+          barrierRimMat.opacity = 0.45 + frac * 0.45;
+          barrierInnerRingMat.opacity = 0.28 + frac * 0.38;
+          barrierDiscMat.color.setHex(0x62e8ff);
+          barrierRimMat.color.setHex(0xbef8ff);
+          barrierLight.intensity = 0.6 + frac * 1.0;
+        } else {
+          const isLow = barrier.activeTimer <= BARRIER_LOW_TIME_WARN;
+          const pulse = 1.0 + Math.sin(nowSec * (isLow ? 26.0 : 8.0)) * (isLow ? 0.045 : 0.015) + reflectFrac * 0.16;
+          barrierGroup.scale.setScalar(pulse);
+          if (reflectFrac > 0.02) {
+            barrierDiscMat.color.setHex(0xe8ffff);
+            barrierRimMat.color.setHex(0xffffff);
+            barrierDiscMat.opacity = 0.82 + reflectFrac * 0.18;
+            barrierRimMat.opacity = 1.0;
+            barrierInnerRingMat.opacity = 0.95;
+          } else if (isLow) {
+            const flicker = 0.5 + 0.5 * Math.sin(nowSec * 28.0);
+            barrierDiscMat.color.setHex(flicker > 0.45 ? 0xffbb55 : 0x55d8ff);
+            barrierRimMat.color.setHex(flicker > 0.45 ? 0xffe499 : 0x9ef0ff);
+            barrierDiscMat.opacity = 0.48 + flicker * 0.34;
+            barrierRimMat.opacity = 0.65 + flicker * 0.35;
+            barrierInnerRingMat.opacity = 0.55;
+          } else {
+            barrierDiscMat.color.setHex(0x62e8ff);
+            barrierRimMat.color.setHex(0xbef8ff);
+            barrierDiscMat.opacity = 0.72 + Math.sin(nowSec * 9.0) * 0.06;
+            barrierRimMat.opacity = 0.92;
+            barrierInnerRingMat.opacity = 0.65;
+          }
+          barrierLight.intensity = 1.4 + reflectFrac * 3.8;
+        }
+        barrierDiscMesh.rotation.z = nowSec * 0.7;
+        barrierInnerRingMesh.rotation.z = -nowSec * 1.4;
+        barrierLight.position.copy(barrier.pos);
+        barrierLight.visible = true;
+      } else {
+        barrierGroup.visible = false;
+        barrierLight.visible = false;
+        barrierLight.intensity = 0;
+      }
+    }
+
+    function reflectDroneOrb(orb) {
+      orb.state = 'REFLECTED';
+      orb.passedHead = true;
+      orb.age = 0;
+
+      // Aim reflected giant orb down into the diorama city along the barrier's forward direction
+      let horizX = barrier.normal.x;
+      let horizZ = barrier.normal.z;
+      const horizLen = Math.hypot(horizX, horizZ);
+      if (horizLen > 0.05) {
+        horizX /= horizLen;
+        horizZ /= horizLen;
+      } else {
+        horizX = 0;
+        horizZ = -1;
+      }
+      const targetX = Math.max(-CITY_SPAN * 0.40, Math.min(CITY_SPAN * 0.40, barrier.pos.x + horizX * 0.62));
+      const targetZ = Math.max(
+        TABLE_CENTER_Z - CITY_SPAN * 0.40,
+        Math.min(TABLE_CENTER_Z + CITY_SPAN * 0.34, barrier.pos.z + horizZ * 0.62)
+      );
+      droneReflectTargetTmp.set(targetX, TABLE_Y + 0.04, targetZ);
+
+      computeParabolaVelocity(
+        orb.pos,
+        droneReflectTargetTmp,
+        DRONE_ORB_REFLECT_FLIGHT_TIME,
+        DRONE_ORB_REFLECT_GRAVITY,
+        orb.vel
+      );
+
+      // Switch orb to dazzling cyan-white-gold counterattack appearance
+      orb.coreMat.color.setHex(0xffffff);
+      orb.shellMat.color.setHex(0x4ef0ff);
+      orb.shellMat.opacity = 0.88;
+      orb.ringMat.color.setHex(0xffe866);
+
+      // Hide enemy shadow markers immediately
+      if (!bomberDrone.telegraphActive) {
+        droneShadowMarker.visible = false;
+        droneTableWarnMarker.visible = false;
+      }
+
+      // Dedicated reflection flash, double shockwave, particles, haptics & sound
+      barrier.reflectFlash = BARRIER_REFLECT_FLASH_DURATION;
+      blastFlashLight.position.copy(orb.pos);
+      blastFlashLight.color.setHex(0xc8fbff);
+      blastFlashLight.visible = true;
+      blastFlashIntensity = Math.max(blastFlashIntensity, 11.5);
+
+      spawnShockwave(barrier.pos, barrier.normal, 0.04, BARRIER_RADIUS * 1.85, 0.32, 0xa8f8ff);
+      spawnShockwave(barrier.pos, barrier.normal, 0.03, BARRIER_RADIUS * 1.35, 0.24, 0xffffff);
+      spawnSparksOnly(orb.pos, 24, 1.45);
+      for (let i = 0; i < 26; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        const spd = 1.1 + Math.random() * 2.4;
+        spawnChargeParticle(
+          orb.pos.x, orb.pos.y, orb.pos.z,
+          Math.sin(phi) * Math.cos(theta) * spd,
+          Math.cos(phi) * spd,
+          Math.sin(phi) * Math.sin(theta) * spd,
+          0.010 + Math.random() * 0.012,
+          0.20 + Math.random() * 0.22
+        );
+      }
+
+      sound.playBarrierReflect();
+      for (let i = 0; i < hands.length; i++) {
+        if (hands[i].connected) {
+          pulseHandHaptics(hands[i], 1.0, 145, 0);
+        }
+      }
+
+      hudPulse = Math.max(hudPulse, 0.85);
+      showHudPopup(
+        'BARRIER REFLECT!!',
+        '巨弾を街へ跳ね返した!!',
+        1.4,
+        '#7ef4ff',
+        'rgba(70, 225, 255, 0.96)',
+        1
+      );
+    }
+
+    function checkDroneOrbBarrierReflect(orb) {
+      if (barrier.state !== 'ACTIVE') return false;
+      closestPointOnSegment(orb.prevPos, orb.pos, barrier.pos, barrierPlaneTmp);
+      const dPlane = barrierPlaneTmp.sub(barrier.pos).dot(barrier.normal);
+      const hitPlaneDist = DRONE_ORB_RADIUS + BARRIER_THICKNESS;
+      if (Math.abs(dPlane) > hitPlaneDist) {
+        // Also check plane crossing between prevPos and pos so fast motion never tunnels
+        const dPrev = droneTmpVec.subVectors(orb.prevPos, barrier.pos).dot(barrier.normal);
+        const dCurr = barrierRadialTmp.subVectors(orb.pos, barrier.pos).dot(barrier.normal);
+        if (dPrev * dCurr > 0) return false;
+        const frac = Math.abs(dPrev) / Math.max(1e-5, Math.abs(dPrev) + Math.abs(dCurr));
+        barrierPlaneTmp.lerpVectors(orb.prevPos, orb.pos, frac).sub(barrier.pos);
+        const radialSq = barrierPlaneTmp.lengthSq();
+        const maxR = BARRIER_RADIUS + DRONE_ORB_RADIUS * 0.72;
+        if (radialSq > maxR * maxR) return false;
+      } else {
+        barrierRadialTmp.copy(barrierPlaneTmp).addScaledVector(barrier.normal, -dPlane);
+        const maxR = BARRIER_RADIUS + DRONE_ORB_RADIUS * 0.72;
+        if (barrierRadialTmp.lengthSq() > maxR * maxR) return false;
+      }
+
+      reflectDroneOrb(orb);
+      return true;
+    }
+
+    function updateDroneOrbs(dt, nowSec) {
+      if (gameState !== 'PLAYING') return;
+      getPlayerHeadPosition(playerHeadPos);
+
+      for (let i = 0; i < MAX_DRONE_ORBS; i++) {
+        const orb = droneOrbPool[i];
+        if (!orb.active) continue;
+
+        orb.age += dt;
+        orb.prevPos.copy(orb.pos);
+
+        const grav = orb.state === 'REFLECTED' ? DRONE_ORB_REFLECT_GRAVITY : DRONE_ORB_GRAVITY;
+        orb.vel.y += grav * dt;
+        orb.pos.addScaledVector(orb.vel, dt);
+
+        if (orb.state === 'ENEMY') {
+          // Keep shadow marker active & tightening while enemy giant orb is in flight
+          if (!bomberDrone.telegraphActive) {
+            droneShadowMarker.position.copy(orb.impactPos);
+            const pulse = 0.90 + 0.14 * Math.sin(nowSec * 28.0);
+            droneShadowMarker.scale.setScalar(pulse);
+            droneShadowMarker.rotation.z = nowSec * 2.4;
+            droneShadowMat.opacity = 0.92;
+            droneShadowMarker.visible = true;
+            if (!orb.impactOnTable) {
+              droneTableWarnMarker.position.copy(orb.tableWarnPos);
+              droneTableWarnMarker.scale.setScalar(pulse);
+              droneTableWarnMarker.rotation.z = -nowSec * 2.6;
+              droneTableWarnMat.opacity = 0.85;
+              droneTableWarnMarker.visible = true;
+            }
+          }
+
+          // 1) Check Active Energy Barrier FIRST (so blocking in front of face reliably reflects)
+          if (checkDroneOrbBarrierReflect(orb)) {
+            orb.group.position.copy(orb.pos);
+            continue;
+          }
+
+          // 2) Check Player Head Direct Hit (within 0.25m of headset -> -25% gauge + strong shake + red vignette)
+          if (!orb.passedHead) {
+            closestPointOnSegment(orb.prevPos, orb.pos, playerHeadPos, droneTmpVec);
+            if (playerHeadPos.distanceToSquared(droneTmpVec) <= DRONE_ORB_HEAD_HIT_RADIUS * DRONE_ORB_HEAD_HIT_RADIUS) {
+              if (!bomberDrone.telegraphActive) {
+                droneShadowMarker.visible = false;
+                droneTableWarnMarker.visible = false;
+              }
+              sound.playDroneOrbExplosion(false);
+              triggerPlayerHit(
+                orb,
+                DRONE_ORB_HEAD_DAMAGE_GAUGE,
+                false,
+                DRONE_ORB_SHAKE_DURATION,
+                DRONE_ORB_SHAKE_MULT,
+                DRONE_ORB_VIGNETTE_DURATION
+              );
+              continue;
+            }
+            if (orb.age >= DRONE_ORB_FLIGHT_TIME + 0.10) {
+              orb.passedHead = true;
+            }
+          }
+
+          // 3) Check City Blocks / Fuel Tanks impact while descending into diorama zone
+          let detonated = false;
+          if (orb.vel.y < 0 && orb.pos.y <= TABLE_Y + 0.56) {
+            for (let bi = 0; bi < blocks.length; bi++) {
+              const b = blocks[bi];
+              if (b.outOfBounds || b.vanished) continue;
+              closestPointOnSegment(orb.prevPos, orb.pos, b.pos, droneTmpVec);
+              const hitR = b.radius * 0.72 + DRONE_ORB_RADIUS * 0.55;
+              if (b.pos.distanceToSquared(droneTmpVec) <= hitR * hitR) {
+                explodeDroneOrb(orb, false);
+                detonated = true;
+                break;
+              }
+            }
+            if (detonated) continue;
+
+            for (let ti = 0; ti < fuelTanks.length; ti++) {
+              const tank = fuelTanks[ti];
+              if (!tank.intact) continue;
+              closestPointOnSegment(orb.prevPos, orb.pos, tank.pos, droneTmpVec);
+              const tHitR = tank.radius + DRONE_ORB_RADIUS * 0.55;
+              if (tank.pos.distanceToSquared(droneTmpVec) <= tHitR * tHitR) {
+                explodeDroneOrb(orb, false);
+                detonated = true;
+                break;
+              }
+            }
+            if (detonated) continue;
+          }
+
+          const overTable =
+            Math.abs(orb.pos.x) <= TABLE_HALF + 0.04 &&
+            Math.abs(orb.pos.z - TABLE_CENTER_Z) <= TABLE_HALF + 0.04;
+          if ((overTable && orb.pos.y <= TABLE_Y + DRONE_ORB_RADIUS * 0.45) || orb.pos.y <= DRONE_ORB_RADIUS * 0.45 || orb.age >= DRONE_ORB_MAX_AGE) {
+            if (overTable && orb.pos.y < TABLE_Y + 0.04) orb.pos.y = TABLE_Y + 0.04;
+            explodeDroneOrb(orb, false);
+            continue;
+          }
+        } else {
+          // REFLECTED giant orb plunging into city as player's counterattack
+          let hitSomething = false;
+          for (let bi = 0; bi < blocks.length; bi++) {
+            const b = blocks[bi];
+            if (b.outOfBounds || b.vanished) continue;
+            closestPointOnSegment(orb.prevPos, orb.pos, b.pos, droneTmpVec);
+            const hitR = b.radius * 0.78 + DRONE_ORB_RADIUS * 0.62;
+            if (b.pos.distanceToSquared(droneTmpVec) <= hitR * hitR) {
+              explodeDroneOrb(orb, true);
+              hitSomething = true;
+              break;
+            }
+          }
+          if (hitSomething) continue;
+
+          for (let ti = 0; ti < fuelTanks.length; ti++) {
+            const tank = fuelTanks[ti];
+            if (!tank.intact) continue;
+            closestPointOnSegment(orb.prevPos, orb.pos, tank.pos, droneTmpVec);
+            const tHitR = tank.radius + DRONE_ORB_RADIUS * 0.62;
+            if (tank.pos.distanceToSquared(droneTmpVec) <= tHitR * tHitR) {
+              explodeDroneOrb(orb, true);
+              hitSomething = true;
+              break;
+            }
+          }
+          if (hitSomething) continue;
+
+          for (let gti = 0; gti < TANK_POOL_SIZE; gti++) {
+            const gt = tanks[gti];
+            if (gt.state !== 'ACTIVE') continue;
+            closestPointOnSegment(orb.prevPos, orb.pos, gt.pos, droneTmpVec);
+            const gtHitR = TANK_HIT_RADIUS + DRONE_ORB_RADIUS * 0.62;
+            if (gt.pos.distanceToSquared(droneTmpVec) <= gtHitR * gtHitR) {
+              explodeDroneOrb(orb, true);
+              hitSomething = true;
+              break;
+            }
+          }
+          if (hitSomething) continue;
+
+          const overTable =
+            Math.abs(orb.pos.x) <= TABLE_HALF + 0.06 &&
+            Math.abs(orb.pos.z - TABLE_CENTER_Z) <= TABLE_HALF + 0.06;
+          if ((overTable && orb.pos.y <= TABLE_Y + DRONE_ORB_RADIUS * 0.45) || orb.pos.y <= DRONE_ORB_RADIUS * 0.45 || orb.age >= DRONE_ORB_MAX_AGE) {
+            if (overTable && orb.pos.y < TABLE_Y + 0.04) orb.pos.y = TABLE_Y + 0.04;
+            explodeDroneOrb(orb, true);
+            continue;
+          }
+        }
+
+        // Visual spin, pulse & fiery/luminous trail particles
+        orb.group.position.copy(orb.pos);
+        orb.shellMesh.rotation.set(nowSec * 3.2, nowSec * 4.5, nowSec * 2.1);
+        orb.ringMesh.rotation.set(nowSec * 5.8 + i, nowSec * 4.2, nowSec * 3.1);
+        const orbPulse = 0.95 + 0.08 * Math.sin(nowSec * 26.0 + i * 2.0);
+        orb.group.scale.setScalar(orbPulse);
+
+        orb.trailAcc += dt * (orb.state === 'REFLECTED' ? 68 : 42);
+        while (orb.trailAcc >= 1) {
+          orb.trailAcc -= 1;
+          if (orb.state === 'REFLECTED') {
+            spawnChargeParticle(
+              orb.pos.x + (Math.random() - 0.5) * 0.14,
+              orb.pos.y + (Math.random() - 0.5) * 0.14,
+              orb.pos.z + (Math.random() - 0.5) * 0.14,
+              -orb.vel.x * 0.18 + (Math.random() - 0.5) * 0.35,
+              -orb.vel.y * 0.18 + (Math.random() - 0.5) * 0.35,
+              -orb.vel.z * 0.18 + (Math.random() - 0.5) * 0.35,
+              0.011 + Math.random() * 0.009,
+              0.18 + Math.random() * 0.14
+            );
+          } else {
+            const sp = sparkPool[sparkCursor];
+            sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
+            sp.active = true;
+            sp.pos.set(
+              orb.pos.x + (Math.random() - 0.5) * 0.14,
+              orb.pos.y + (Math.random() - 0.5) * 0.14,
+              orb.pos.z + (Math.random() - 0.5) * 0.14
+            );
+            sp.vel.set(
+              -orb.vel.x * 0.12 + (Math.random() - 0.5) * 0.30,
+              -orb.vel.y * 0.12 + (Math.random() - 0.5) * 0.30,
+              -orb.vel.z * 0.12 + (Math.random() - 0.5) * 0.30
+            );
+            sp.size = 0.012 + Math.random() * 0.008;
+            sp.maxLife = 0.22 + Math.random() * 0.16;
+            sp.life = sp.maxLife;
+          }
+        }
+      }
+    }
+
+    // =========================================================================
     // Game Flow Control
     // =========================================================================
     const tmpMat = new THREE.Matrix4();
@@ -7184,12 +9681,19 @@
       resetTanks();
       clearTankShells();
       resetUfo();
+      resetBomberDrone();
+      resetBarrier();
 
       clearParticles();
       totalDamage = 0;
       brokenBlocksCount = 0;
       beamGauge = 0;
       beamReadyPlayed = false;
+      lastAttackTime = 0;
+      isPassiveRecovering = false;
+      resetCombo();
+      finalPhaseActive = false;
+      isNewSessionBest = false;
       fistTrimMat.color.setHex(0xff9933);
       timeLeft = GAME_DURATION;
       gameElapsed = 0;
@@ -7322,7 +9826,13 @@
     // intact blocks with zero direct damage. Not consumed if 0 valid targets hit.
     // =========================================================================
     function tryTriggerFinisherSlam(origin) {
-      if (gameState !== 'PLAYING' || finisherUsesLeft <= 0 || finisherCooldown > 0) return false;
+      if (
+        gameState !== 'PLAYING' ||
+        finisherUsesLeft <= 0 ||
+        finisherCooldown > 0 ||
+        isBarrierBlockingActions() ||
+        barrier.slamGraceTimer > 0
+      ) return false;
 
       const slamY = TABLE_Y + 0.025;
       let validTargetCount = 0;
@@ -7422,6 +9932,10 @@
             BLOCK_MAX_UP_VEL * 0.55
           );
         }
+      }
+
+      if (destroyedCount > 0) {
+        markAttackAction();
       }
 
       // Shockwave rings + golden flash + debris sparks + heavy slam audio + dual-hand haptics
@@ -7557,6 +10071,7 @@
           const wasUnbroken = !b.broken;
           wakeBlock(b, impX, impY, impZ, angX, angY, angZ, 0, wasStanding, false, BLOCK_MAX_SPEED, BLOCK_MAX_UP_VEL);
           if (wasUnbroken) {
+            markAttackAction();
             registerBlockBroken(b, false);
           }
           hitCount++;
@@ -7568,7 +10083,7 @@
       }
 
       if (hitCount > 0) {
-        sound.playCrash(hitIntensity, false);
+        sound.playCrash(hitIntensity, false, comboCount);
         triggerHaptics(handRef, hitIntensity);
       }
     }
@@ -7798,7 +10313,7 @@
                 // Heavy momentum transfer damping on incoming block
                 a.vel.multiplyScalar(0.35);
                 spawnBurst(t.pos, t.vel, 0.45);
-                sound.playCrash(Math.min(0.7, Math.sqrt(speedSq) * 0.55), true);
+                sound.playCrash(Math.min(0.7, Math.sqrt(speedSq) * 0.55), true, comboCount);
                 break;
               }
             }
@@ -7867,6 +10382,7 @@
       if (
         gameState !== 'PLAYING' ||
         isEnergyAttackBusy() ||
+        isBarrierBlockingActions() ||
         beamRifle.cooldown > 0 ||
         beamGauge < RIFLE_GAUGE_COST ||
         beamGauge >= 100
@@ -7875,6 +10391,7 @@
       }
 
       // Consume 8% gauge and start 0.35s cooldown
+      markAttackAction();
       beamGauge = Math.max(0, beamGauge - RIFLE_GAUGE_COST);
       beamReadyPlayed = false;
       beamRifle.cooldown = RIFLE_COOLDOWN;
@@ -7941,6 +10458,9 @@
 
       // 3. Bonus UFO: 2 rifle hits to shoot down (+3,000億円)
       checkUfoRifleHit(rifleOriginTmp, rifleEndTmp, rifleDirTmp);
+
+      // 3b. Phase 8-1 Heavy Bomber Drone: 3 rifle hits to shoot down (+2,000億円)
+      checkBomberDroneRifleHit(rifleOriginTmp, rifleEndTmp, rifleDirTmp);
 
       // 4. Patrolling Ground Tanks: 1 hit per shot (2 hits to destroy)
       checkTanksRifleHit(rifleOriginTmp, rifleEndTmp, rifleDirTmp);
@@ -8532,9 +11052,10 @@
           );
         }
 
-        // Phase 4+5: Charge Shot direct hit instantly shoots down Attack Helicopter & UFO
+        // Phase 4+5+8: Charge Shot direct hit instantly shoots down Attack Helicopter, UFO & Heavy Bomber Drone
         checkAttackHeliChargeHit(chargeShot.prevPos, chargeShot.pos, CHARGE_BLAST_RADIUS);
         checkUfoChargeHit(chargeShot.prevPos, chargeShot.pos, CHARGE_BLAST_RADIUS);
+        checkBomberDroneChargeHit(chargeShot.prevPos, chargeShot.pos, CHARGE_BLAST_RADIUS);
 
         // Piercing path-only blast check along swept segment (Phase 5: widened 0.14m radius)
         const hitCount = blastBlocksAlongSegment(chargeShot.prevPos, chargeShot.pos, CHARGE_BLAST_RADIUS, false);
@@ -8570,6 +11091,7 @@
           }
           checkAttackHeliChargeHit(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS);
           checkUfoChargeHit(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS);
+          checkBomberDroneChargeHit(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS);
           blastBlocksAlongSegment(chargeShot.pos, chargeShot.pos, CHARGE_FINAL_BLAST_RADIUS, true);
 
           // Intense final flash + wider layered expanding shockwave rings (~2.2 building widths)
@@ -8863,11 +11385,17 @@
       if (ufo.state === 'FLYING' && raycaster.ray.distanceSqToPoint(ufo.pos) <= 0.14 * 0.14) {
         desktopRifleTarget.copy(ufo.pos);
         lockedTarget = true;
+      } else if (
+        bomberDrone.state === 'FLYING' &&
+        raycaster.ray.distanceSqToPoint(bomberDrone.pos) <= DRONE_DESKTOP_LOCK_RADIUS * DRONE_DESKTOP_LOCK_RADIUS
+      ) {
+        desktopRifleTarget.copy(bomberDrone.pos);
+        lockedTarget = true;
       } else if (attackHeli.state === 'FLYING' && raycaster.ray.distanceSqToPoint(attackHeli.pos) <= 0.12 * 0.12) {
         desktopRifleTarget.copy(attackHeli.pos);
         lockedTarget = true;
       } else {
-        for (let i = 0; i < MAX_TANKS; i++) {
+        for (let i = 0; i < TANK_POOL_SIZE; i++) {
           const t = tanks[i];
           if (t.state !== 'ACTIVE') continue;
           if (raycaster.ray.distanceSqToPoint(t.pos) <= 0.08 * 0.08) {
@@ -8939,7 +11467,7 @@
         }
       }
       if (!lockedAirTarget) {
-        for (let i = 0; i < MAX_TANKS; i++) {
+        for (let i = 0; i < TANK_POOL_SIZE; i++) {
           const t = tanks[i];
           if (t.state !== 'ACTIVE') continue;
           if (raycaster.ray.distanceSqToPoint(t.pos) <= 0.08 * 0.08) {
@@ -8986,7 +11514,7 @@
       lastPtrY = e.clientY;
       dragDistance = 0;
 
-      if (e.button === 0 && gameState === 'PLAYING' && !isEnergyAttackBusy() && beamGauge >= 100) {
+      if (e.button === 0 && gameState === 'PLAYING' && !isEnergyAttackBusy() && !isBarrierBlockingActions() && beamGauge >= 100) {
         // 100% MAX: press to charge blue-white energy sphere, release to fire toward screen center
         sound.unlock();
         startChargeShot('desktop', null);
@@ -9029,6 +11557,7 @@
       if (dragDistance < 8 && e) {
         sound.unlock();
         if (gameState === 'PLAYING') {
+          if (isBarrierBlockingActions()) return;
           if (mode === 'right_punch') {
             launchDesktopSwipe(e.clientX, e.clientY);
           } else if (beamGauge >= RIFLE_GAUGE_COST && beamGauge < 100 && !isEnergyAttackBusy()) {
@@ -9046,7 +11575,10 @@
 
     window.addEventListener('pointerup', (e) => releaseDesktopPointer(e, true));
     window.addEventListener('pointercancel', () => releaseDesktopPointer(null, false));
-    window.addEventListener('blur', () => releaseDesktopPointer(null, false));
+    window.addEventListener('blur', () => {
+      barrier.desktopHeld = false;
+      releaseDesktopPointer(null, false);
+    });
 
     // Desktop Reset: R key + on-screen Reset button
     const resetButton = document.getElementById('reset-button');
@@ -9063,8 +11595,12 @@
       if (e.key === 'r' || e.key === 'R') {
         sound.unlock();
         resetToTitle(null);
+      } else if ((e.key === 'Shift' || e.code === 'KeyB') && !renderer.xr.isPresenting && gameState === 'PLAYING') {
+        sound.unlock();
+        barrier.desktopHeld = true;
       } else if (e.code === 'Space' && !renderer.xr.isPresenting && gameState === 'PLAYING') {
         e.preventDefault();
+        if (isBarrierBlockingActions()) return;
         sound.unlock();
         // Desktop preview shortcut for Phase 6-2 Dual-Fist Finisher Slam
         ndc.set(0, 0);
@@ -9076,6 +11612,12 @@
           slamTarget.y = TABLE_Y;
         }
         tryTriggerFinisherSlam(slamTarget);
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.key === 'Shift' || e.code === 'KeyB') {
+        barrier.desktopHeld = false;
       }
     });
 
@@ -9125,6 +11667,7 @@
               currentXRSession = null;
               resetBeamRifle();
               resetChargeShot();
+              resetBarrier();
               hands.forEach((h) => {
                 h.triggerHeld = false;
                 h.squeezeHeld = false;
@@ -9165,7 +11708,29 @@
     const dualSlamMidpoint = new THREE.Vector3();
 
     function updateDualFistSlamDetection(nowSec) {
-      if (gameState !== 'PLAYING' || finisherUsesLeft <= 0 || finisherCooldown > 0) return;
+      if (
+        gameState !== 'PLAYING' ||
+        finisherUsesLeft <= 0 ||
+        finisherCooldown > 0 ||
+        isBarrierBlockingActions() ||
+        barrier.slamGraceTimer > 0
+      ) {
+        hands[0].slamTimestamp = -999;
+        hands[1].slamTimestamp = -999;
+        return false;
+      }
+
+      const h0 = hands[0];
+      const h1 = hands[1];
+      if (!h0.connected || !h1.connected || !h0.hasPrev || !h1.hasPrev) return false;
+
+      // Phase 8-4: Distinguish Barrier gesture (hands <= 12cm apart) from Dual-Fist Table Slam (>= 16cm apart)
+      const currentHandDist = h0.currPos.distanceTo(h1.currPos);
+      if (currentHandDist < FINISHER_MIN_HAND_SEPARATION) {
+        h0.slamTimestamp = -999;
+        h1.slamTimestamp = -999;
+        return false;
+      }
 
       for (let i = 0; i < hands.length; i++) {
         const h = hands[i];
@@ -9196,16 +11761,13 @@
         h.wasInSlamZone = inZone;
       }
 
-      const h0 = hands[0];
-      const h1 = hands[1];
-      if (!h0.connected || !h1.connected) return;
-
       const age0 = nowSec - h0.slamTimestamp;
       const age1 = nowSec - h1.slamTimestamp;
       if (
         age0 >= 0 && age0 <= FINISHER_SYNC_WINDOW &&
         age1 >= 0 && age1 <= FINISHER_SYNC_WINDOW &&
-        Math.abs(h0.slamTimestamp - h1.slamTimestamp) <= FINISHER_SYNC_WINDOW
+        Math.abs(h0.slamTimestamp - h1.slamTimestamp) <= FINISHER_SYNC_WINDOW &&
+        h0.slamPos.distanceTo(h1.slamPos) >= FINISHER_MIN_HAND_SEPARATION
       ) {
         dualSlamMidpoint.addVectors(h0.slamPos, h1.slamPos).multiplyScalar(0.5);
         dualSlamMidpoint.y = TABLE_Y;
@@ -9303,14 +11865,18 @@
           }
         }
 
+        // Phase 8-3: Update Dual-Hand Energy Barrier before slam/fist checks (blocks attack, parry & slam while active)
+        updateBarrier(simDt, rawDt, nowSec);
+        const barrierBlocked = isBarrierBlockingActions();
+
         // Phase 6-2: Check simultaneous dual-fist table slam before normal fist sweeps
-        const finisherFiredThisFrame = (gameState === 'PLAYING') && updateDualFistSlamDetection(nowSec);
+        const finisherFiredThisFrame = (gameState === 'PLAYING') && !barrierBlocked && updateDualFistSlamDetection(nowSec);
 
         for (let i = 0; i < hands.length; i++) {
           const h = hands[i];
           if (!h.connected) continue;
           if (h.hasPrev) {
-            if (gameState === 'PLAYING' && !finisherFiredThisFrame) {
+            if (gameState === 'PLAYING' && !finisherFiredThisFrame && !barrierBlocked) {
               applyFistCollisions(h.prevPos, h.currPos, h.vel, h);
             }
           } else {
@@ -9328,6 +11894,7 @@
           resetHoldProgress = 0;
           hudNeedsRedraw = true;
         }
+        updateBarrier(simDt, rawDt, nowSec);
         if (desktopFist.active) {
           // Desktop click-swipe virtual fist animation
           desktopFist.timer += rawDt;
@@ -9338,7 +11905,7 @@
           desktopFist.mesh.position.copy(desktopFist.currPos);
           desktopFist.mesh.rotation.y = (t - 0.5) * 1.4;
 
-          if (gameState === 'PLAYING') {
+          if (gameState === 'PLAYING' && !isBarrierBlockingActions()) {
             applyFistCollisions(desktopFist.prevPos, desktopFist.currPos, desktopFist.vel, null);
           }
           if (t >= 1) {
@@ -9352,6 +11919,9 @@
       if (gameState === 'PLAYING') {
         gameElapsed += simDt;
         timeLeft = Math.max(0, timeLeft - simDt);
+        if (!finalPhaseActive && timeLeft < FINAL_PHASE_TIME && timeLeft > 0) {
+          triggerFinalPhase();
+        }
         if (timeLeft <= 0) {
           timeLeft = 0;
           gameState = 'RESULT';
@@ -9360,11 +11930,23 @@
           rushState.active = false;
           rushState.timeLeft = 0;
           recentBreakTimes.length = 0;
+          finalPhaseActive = false;
+          isPassiveRecovering = false;
+          resetCombo();
+          if (totalDamage > sessionBestDamage) {
+            sessionBestDamage = totalDamage;
+            isNewSessionBest = true;
+          } else {
+            isNewSessionBest = false;
+          }
           clearHudPopup();
           resetBeamRifle();
           resetChargeShot();
           clearMissiles();
           clearTankShells();
+          cancelDroneTelegraph();
+          clearDroneOrbs();
+          resetBarrier();
           desktopFist.active = false;
           desktopFist.mesh.visible = false;
           sound.playFinish();
@@ -9378,8 +11960,10 @@
         }
       }
 
-      // Update Phase 6 RUSH state & golden atmosphere, Beam Rifle, Charge Shot, Blast Effects, Molten/Red-Hot Blocks, Physics, Tower, Props, Fuel Tanks, Helicopters, Missiles, Tanks, UFO & Ambient Elements
+      // Update Phase 6 RUSH state & golden atmosphere, Phase 7 passive recovery & combo, Beam Rifle, Charge Shot, Blast Effects, Molten/Red-Hot Blocks, Physics, Tower, Props, Fuel Tanks, Helicopters, Missiles, Tanks, UFO & Ambient Elements
       updateSarachiRush(simDt, rawDt);
+      updatePassiveGaugeRecovery(simDt);
+      updateCombo(simDt, rawDt);
       updateBeamRifle(simDt, nowSec);
       updateChargeShot(simDt, nowSec);
       updateChargeEffects(simDt);
@@ -9397,6 +11981,8 @@
       updateTanks(simDt, nowSec);
       updateTankShells(simDt, nowSec);
       updateUfo(simDt, nowSec);
+      updateBomberDrone(simDt, nowSec);
+      updateDroneOrbs(simDt, nowSec);
       updatePlayerDamageFeedback(rawDt);
 
       // HUD bounce animation (72fps mesh scale) & throttled canvas texture upload
