@@ -613,6 +613,178 @@
     const DESKTOP_FIRE_ALT_KEY_CODE = 'KeyQ';          // Secondary alias for unified Desktop fire/charge key
     const DESKTOP_DRAG_THRESHOLD_PX = 8;               // Click vs drag pixel threshold
 
+    // Phase 12-1(a): Sound Engine Noise Buffer & Fist Heavy Low-End Impact Layer
+    const SOUND_NOISE_BUFFER_DURATION = 2.0;           // Reusable white noise buffer length (s, supports long large-blast tails)
+    const SOUND_ENV_MIN_GAIN = 0.001;                  // Non-zero floor for WebAudio exponentialRampToValueAtTime
+    const FIST_IMPACT_MIN_GAP = 0.035;                 // Minimum gap (s) between fist low-end impact layers
+    const FIST_IMPACT_POWER_MIN = 0.25;                // Lower clamp for fist impact layer intensity
+    const FIST_IMPACT_POWER_MAX = 1.0;                 // Upper clamp for fist impact layer intensity
+    const FIST_IMPACT_DEFLECT_INTENSITY = 0.45;        // Fist impact layer intensity on sturdy non-breaking deflection hits
+    const FIST_IMPACT_SPEED_NORM = 2.0;                // Fist speed normalization divisor (m/s) for heli/tank/parry strikes
+    const FIST_IMPACT_SINE_START_HZ = 78.0;            // Heavy fist sub-sine initial frequency (Hz)
+    const FIST_IMPACT_SINE_RAND_HZ = 12.0;             // Subtle random frequency offset for fist sub-sine (Hz)
+    const FIST_IMPACT_SINE_END_HZ = 28.0;              // Heavy fist sub-sine pitch drop target (Hz)
+    const FIST_IMPACT_SINE_ATTACK = 0.004;             // Fist sub-sine attack time (s)
+    const FIST_IMPACT_SINE_DUR = 0.16;                 // Fist sub-sine decay duration (s)
+    const FIST_IMPACT_SINE_STOP_PAD = 0.02;            // Oscillator stop padding after fist sub-sine decay (s)
+    const FIST_IMPACT_SINE_GAIN = 0.50;                // Peak gain of fist low sine layer
+    const FIST_IMPACT_NOISE_START_HZ = 460.0;          // Short fist impact noise lowpass start cutoff (Hz)
+    const FIST_IMPACT_NOISE_END_HZ = 125.0;            // Short fist impact noise lowpass end cutoff (Hz)
+    const FIST_IMPACT_NOISE_Q = 0.85;                  // Short fist impact noise lowpass Q
+    const FIST_IMPACT_NOISE_ATTACK = 0.003;            // Short fist impact noise attack time (s)
+    const FIST_IMPACT_NOISE_DUR = 0.068;               // Short fist impact noise decay duration (s)
+    const FIST_IMPACT_NOISE_STOP_PAD = 0.015;          // BufferSource stop padding after fist noise decay (s)
+    const FIST_IMPACT_NOISE_GAIN = 0.34;               // Peak gain of fist short impact noise layer
+
+    // Phase 12-1(b): 3-Tier Scale-Based Destruction Sound (small / medium / large)
+    const DESTRUCT_SCALE_SMALL = 'small';              // Small: single normal block destruction
+    const DESTRUCT_SCALE_MEDIUM = 'medium';            // Medium: multi-block smash or Landmark Tower crack
+    const DESTRUCT_SCALE_LARGE = 'large';              // Large: Tower collapse, Charge Shot final blast, Fuel Tank blast
+    const DESTRUCT_MEDIUM_MIN_BLOCKS = 2;              // Minimum blocks broken together to escalate small -> medium
+    const DESTRUCT_POWER_MIN = 0.18;                   // Minimum clamped destruction intensity
+    const DESTRUCT_POWER_MAX = 1.0;                    // Maximum clamped destruction intensity
+    const DESTRUCT_RUMBLE_PITCH_WEIGHT = 0.55;         // Combo pitch escalation weight applied to low rumble
+    const DESTRUCT_DOMINO_GAIN_SCALE = 0.62;           // Gain attenuation multiplier for domino-triggered breaks
+    const DESTRUCT_NOISE_OFFSET_MAX = 0.45;            // Max random start offset inside pre-baked noise buffer (s)
+    const DESTRUCT_STOP_PAD = 0.04;                    // Envelope stop safety padding (s)
+    const SMG_BLOCK_DESTRUCT_INTENSITY = 0.52;         // Small destruction intensity on SMG single-block break
+    const TOWER_CRACK_DESTRUCT_INTENSITY = 0.82;       // Medium destruction intensity on Landmark Tower crack
+    const CHARGE_CORRIDOR_DESTRUCT_INTENSITY = 0.78;   // Medium destruction intensity on Charge Shot corridor blast
+    const CHARGE_FINAL_DESTRUCT_INTENSITY = 1.0;       // Large destruction intensity on Charge Shot final explosion
+    const TOWER_COLLAPSE_DESTRUCT_INTENSITY = 1.0;     // Large destruction intensity on Landmark Tower collapse
+    const FUEL_TANK_DESTRUCT_INTENSITY = 0.92;         // Large destruction intensity on Fuel Tank explosion
+
+    // Small-tier destruction constants (tight single-block concrete/glass break)
+    const DESTRUCT_SMALL_MIN_GAP = 0.038;
+    const DESTRUCT_SMALL_DOMINO_MIN_GAP = 0.055;
+    const DESTRUCT_SMALL_NOISE_START_HZ = 1320.0;
+    const DESTRUCT_SMALL_NOISE_RAND_HZ = 520.0;
+    const DESTRUCT_SMALL_NOISE_END_HZ = 310.0;
+    const DESTRUCT_SMALL_NOISE_Q = 1.0;
+    const DESTRUCT_SMALL_NOISE_ATTACK = 0.006;
+    const DESTRUCT_SMALL_NOISE_DUR = 0.15;
+    const DESTRUCT_SMALL_NOISE_DUR_SCALE = 0.09;
+    const DESTRUCT_SMALL_NOISE_GAIN = 0.34;
+    const DESTRUCT_SMALL_BODY_START_HZ = 94.0;
+    const DESTRUCT_SMALL_BODY_RAND_HZ = 18.0;
+    const DESTRUCT_SMALL_BODY_END_HZ = 34.0;
+    const DESTRUCT_SMALL_BODY_ATTACK = 0.008;
+    const DESTRUCT_SMALL_BODY_DUR = 0.18;
+    const DESTRUCT_SMALL_BODY_DUR_SCALE = 0.10;
+    const DESTRUCT_SMALL_BODY_GAIN = 0.38;
+
+    // Medium-tier destruction constants (multi-block crunch / Landmark Tower crack)
+    const DESTRUCT_MEDIUM_MIN_GAP = 0.048;
+    const DESTRUCT_MEDIUM_NOISE_START_HZ = 1080.0;
+    const DESTRUCT_MEDIUM_NOISE_RAND_HZ = 480.0;
+    const DESTRUCT_MEDIUM_NOISE_END_HZ = 210.0;
+    const DESTRUCT_MEDIUM_NOISE_Q = 0.85;
+    const DESTRUCT_MEDIUM_NOISE_ATTACK = 0.007;
+    const DESTRUCT_MEDIUM_NOISE_DUR = 0.28;
+    const DESTRUCT_MEDIUM_NOISE_DUR_SCALE = 0.16;
+    const DESTRUCT_MEDIUM_NOISE_GAIN = 0.46;
+    const DESTRUCT_MEDIUM_BODY_START_HZ = 80.0;
+    const DESTRUCT_MEDIUM_BODY_RAND_HZ = 16.0;
+    const DESTRUCT_MEDIUM_BODY_END_HZ = 24.0;
+    const DESTRUCT_MEDIUM_BODY_ATTACK = 0.010;
+    const DESTRUCT_MEDIUM_BODY_DUR = 0.34;
+    const DESTRUCT_MEDIUM_BODY_DUR_SCALE = 0.16;
+    const DESTRUCT_MEDIUM_BODY_GAIN = 0.54;
+    const DESTRUCT_MEDIUM_SUB_START_HZ = 58.0;
+    const DESTRUCT_MEDIUM_SUB_END_HZ = 22.0;
+    const DESTRUCT_MEDIUM_SUB_DUR = 0.38;
+    const DESTRUCT_MEDIUM_SUB_GAIN = 0.34;
+    const DESTRUCT_MEDIUM_ECHO_DELAY = 0.036;          // Secondary multi-block fracture crunch delay (s)
+    const DESTRUCT_MEDIUM_ECHO_DUR_RATIO = 0.72;       // Secondary crunch duration ratio relative to primary noise
+    const DESTRUCT_MEDIUM_ECHO_STOP_RATIO = 0.76;      // Secondary crunch buffer stop ratio relative to primary noise
+    const DESTRUCT_MEDIUM_ECHO_GAIN = 0.24;
+
+    // Large-tier signature overtone constants (Charge Shot plasma crunch & Fuel Tank fiery crackle)
+    const CHARGE_BLAST_CORRIDOR_MIN_GAP = 0.055;
+    const CHARGE_BLAST_FINAL_MID_DUR = 0.68;
+    const CHARGE_BLAST_CORRIDOR_MID_DUR = 0.34;
+    const CHARGE_BLAST_FINAL_MID_SCALE = 1.15;
+    const CHARGE_BLAST_CORRIDOR_MID_SCALE = 0.85;
+    const CHARGE_BLAST_FINAL_MID_START_HZ = 210.0;
+    const CHARGE_BLAST_CORRIDOR_MID_START_HZ = 175.0;
+    const CHARGE_BLAST_MID_RAND_HZ = 30.0;
+    const CHARGE_BLAST_MID_END_HZ = 34.0;
+    const CHARGE_BLAST_FINAL_FILTER_START_HZ = 980.0;
+    const CHARGE_BLAST_CORRIDOR_FILTER_START_HZ = 820.0;
+    const CHARGE_BLAST_FILTER_END_HZ = 160.0;
+    const CHARGE_BLAST_FILTER_Q = 1.2;
+    const CHARGE_BLAST_MID_ATTACK = 0.008;
+    const CHARGE_BLAST_MID_SWEEP_RATIO = 0.72;
+    const CHARGE_BLAST_MID_DECAY_RATIO = 0.76;
+    const CHARGE_BLAST_MID_STOP_RATIO = 0.80;
+    const CHARGE_BLAST_MID_GAIN = 0.28;
+    const FUEL_TANK_CRACKLE_START_HZ = 1850.0;
+    const FUEL_TANK_CRACKLE_END_HZ = 240.0;
+    const FUEL_TANK_CRACKLE_Q = 1.1;
+    const FUEL_TANK_CRACKLE_ATTACK = 0.006;
+    const FUEL_TANK_CRACKLE_SWEEP_DUR = 0.42;
+    const FUEL_TANK_CRACKLE_DECAY_DUR = 0.45;
+    const FUEL_TANK_CRACKLE_STOP_DUR = 0.48;
+    const FUEL_TANK_CRACKLE_GAIN = 0.34;
+
+    // Large-tier destruction constants (thick layered low-end + long reverberant tail)
+    const DESTRUCT_LARGE_MIN_GAP = 0.075;
+    const DESTRUCT_LARGE_SUB_START_HZ = 76.0;
+    const DESTRUCT_LARGE_SUB_RAND_HZ = 10.0;
+    const DESTRUCT_LARGE_SUB_END_HZ = 18.0;
+    const DESTRUCT_LARGE_SUB_ATTACK = 0.012;
+    const DESTRUCT_LARGE_SUB_DUR = 1.25;
+    const DESTRUCT_LARGE_SUB_GAIN = 0.72;
+    const DESTRUCT_LARGE_RUMBLE_START_HZ = 128.0;
+    const DESTRUCT_LARGE_RUMBLE_END_HZ = 26.0;
+    const DESTRUCT_LARGE_RUMBLE_FILTER_HZ = 280.0;
+    const DESTRUCT_LARGE_RUMBLE_ATTACK = 0.014;
+    const DESTRUCT_LARGE_RUMBLE_DUR = 1.05;
+    const DESTRUCT_LARGE_RUMBLE_GAIN = 0.42;
+    const DESTRUCT_LARGE_NOISE_START_HZ = 1350.0;
+    const DESTRUCT_LARGE_NOISE_END_HZ = 95.0;
+    const DESTRUCT_LARGE_NOISE_Q = 0.80;
+    const DESTRUCT_LARGE_NOISE_ATTACK = 0.010;
+    const DESTRUCT_LARGE_NOISE_DUR = 1.35;
+    const DESTRUCT_LARGE_NOISE_GAIN = 0.58;
+    const DESTRUCT_LARGE_TAIL_DELAY = 0.14;            // Delayed low-end aftershock tail onset (s)
+    const DESTRUCT_LARGE_TAIL_START_HZ = 56.0;
+    const DESTRUCT_LARGE_TAIL_END_HZ = 19.0;
+    const DESTRUCT_LARGE_TAIL_DUR = 1.15;
+    const DESTRUCT_LARGE_TAIL_GAIN = 0.36;
+
+    // Phase 12-1(c): Rapid-Fire SMG Pitch Variation (±5% random per shot)
+    const SMG_SHOT_PITCH_JITTER = 0.05;                // ±5% per-shot random pitch variation (0.95..1.05)
+    const SMG_SHOT_ZAP_START_HZ = 1420.0;
+    const SMG_SHOT_ZAP_END_HZ = 240.0;
+    const SMG_SHOT_ZAP_SWEEP_DUR = 0.062;
+    const SMG_SHOT_ZAP_FILTER_START_HZ = 2200.0;
+    const SMG_SHOT_ZAP_FILTER_END_HZ = 620.0;
+    const SMG_SHOT_ZAP_FILTER_Q = 1.6;
+    const SMG_SHOT_ZAP_ATTACK = 0.003;
+    const SMG_SHOT_ZAP_DECAY = 0.072;
+    const SMG_SHOT_ZAP_STOP = 0.082;
+    const SMG_SHOT_ZAP_GAIN = 0.24;
+    const SMG_SHOT_KICK_START_HZ = 215.0;
+    const SMG_SHOT_KICK_END_HZ = 68.0;
+    const SMG_SHOT_KICK_SWEEP_DUR = 0.048;
+    const SMG_SHOT_KICK_ATTACK = 0.002;
+    const SMG_SHOT_KICK_DECAY = 0.056;
+    const SMG_SHOT_KICK_STOP = 0.065;
+    const SMG_SHOT_KICK_GAIN = 0.26;
+    const SMG_SHOT_NOISE_HP_HZ = 1900.0;
+    const SMG_SHOT_NOISE_ATTACK = 0.002;
+    const SMG_SHOT_NOISE_DECAY = 0.042;
+    const SMG_SHOT_NOISE_DUR = 0.055;
+    const SMG_SHOT_NOISE_GAIN = 0.16;
+
+    // Phase 12-2: Major-Event Hitstop (0.06s at 0.05x simulation timeScale, non-reentrant, chains into tower slow-mo)
+    const HITSTOP_DURATION = 0.06;                     // Real-time hitstop duration (s)
+    const HITSTOP_TIME_SCALE = 0.05;                   // World simulation timeScale during hitstop
+
+    // Phase 12-3: Last-Attack Grace Period (post-45s wait for in-flight player projectiles, max +1.0s)
+    const LAST_ATTACK_GRACE_MAX_DURATION = 1.0;        // Maximum extension past 45s timer while player projectiles fly (s)
+
     // =========================================================================
     // Scene, Camera, Renderer
     // =========================================================================
@@ -1411,6 +1583,10 @@
         this.master = null;
         this.noiseBuffer = null;
         this.lastCrashTime = 0;
+        this.lastFistImpactTime = 0;
+        this.lastSmallDestructTime = 0;
+        this.lastMediumDestructTime = 0;
+        this.lastLargeDestructTime = 0;
         this.lastBounceTime = 0;
         this.lastBeamExpTime = 0;
         this.lastBeamCutTime = 0;
@@ -1447,8 +1623,8 @@
           comp.connect(this.ctx.destination);
           this.master = gain;
 
-          // Pre-bake reusable white noise buffer
-          const len = Math.floor(this.ctx.sampleRate * 1.2);
+          // Pre-bake reusable white noise buffer (extended length for large-tier long tails)
+          const len = Math.floor(this.ctx.sampleRate * SOUND_NOISE_BUFFER_DURATION);
           this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
           const data = this.noiseBuffer.getChannelData(0);
           for (let i = 0; i < len; i++) {
@@ -1460,57 +1636,271 @@
         }
       }
 
-      playCrash(intensity = 0.7, isDomino = false, combo = 0) {
+      // Phase 12-1(a): Heavy low-end fist strike layer (low sine drop + short low-passed noise thud)
+      playFistImpactLayer(intensity = 0.7) {
         if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
         const now = this.ctx.currentTime;
-        const minGap = isDomino ? 0.055 : 0.038;
-        if (now - this.lastCrashTime < minGap) return;
-        this.lastCrashTime = now;
+        if (now - this.lastFistImpactTime < FIST_IMPACT_MIN_GAP) return;
+        this.lastFistImpactTime = now;
 
-        const power = Math.min(1.0, Math.max(0.18, intensity));
-        const pitchMult = this.getComboPitchMult(combo);
-        const rumblePitchMult = 1.0 + (pitchMult - 1.0) * 0.55;
+        const power = Math.min(FIST_IMPACT_POWER_MAX, Math.max(FIST_IMPACT_POWER_MIN, intensity));
 
-        // 1. Concrete / glass shatter noise burst (pitch rises subtly with combo)
+        // 1. Low sub-sine weight thump
+        const sine = this.ctx.createOscillator();
+        sine.type = 'sine';
+        sine.frequency.setValueAtTime(FIST_IMPACT_SINE_START_HZ + Math.random() * FIST_IMPACT_SINE_RAND_HZ, now);
+        sine.frequency.exponentialRampToValueAtTime(FIST_IMPACT_SINE_END_HZ, now + FIST_IMPACT_SINE_DUR);
+
+        const sGain = this.ctx.createGain();
+        sGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+        sGain.gain.linearRampToValueAtTime(FIST_IMPACT_SINE_GAIN * power, now + FIST_IMPACT_SINE_ATTACK);
+        sGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + FIST_IMPACT_SINE_DUR);
+
+        sine.connect(sGain);
+        sGain.connect(this.master);
+        sine.start(now);
+        sine.stop(now + FIST_IMPACT_SINE_DUR + FIST_IMPACT_SINE_STOP_PAD);
+
+        // 2. Short low-passed percussive impact noise
         const noise = this.ctx.createBufferSource();
         noise.buffer = this.noiseBuffer;
-
-        const filter = this.ctx.createBiquadFilter();
-        filter.type = 'bandpass';
-        filter.frequency.setValueAtTime(((isDomino ? 900 : 1250) + Math.random() * 650) * pitchMult, now);
-        filter.frequency.exponentialRampToValueAtTime(260 * pitchMult, now + 0.18 + power * 0.14);
-        filter.Q.value = 0.9;
+        const nFilter = this.ctx.createBiquadFilter();
+        nFilter.type = 'lowpass';
+        nFilter.frequency.setValueAtTime(FIST_IMPACT_NOISE_START_HZ, now);
+        nFilter.frequency.exponentialRampToValueAtTime(FIST_IMPACT_NOISE_END_HZ, now + FIST_IMPACT_NOISE_DUR);
+        nFilter.Q.value = FIST_IMPACT_NOISE_Q;
 
         const nGain = this.ctx.createGain();
-        const peakN = (isDomino ? 0.24 : 0.42) * power;
-        nGain.gain.setValueAtTime(0.001, now);
-        nGain.gain.linearRampToValueAtTime(peakN, now + 0.008);
-        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17 + power * 0.16);
+        nGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+        nGain.gain.linearRampToValueAtTime(FIST_IMPACT_NOISE_GAIN * power, now + FIST_IMPACT_NOISE_ATTACK);
+        nGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + FIST_IMPACT_NOISE_DUR);
 
+        noise.connect(nFilter);
+        nFilter.connect(nGain);
+        nGain.connect(this.master);
+        noise.start(
+          now,
+          Math.random() * DESTRUCT_NOISE_OFFSET_MAX,
+          FIST_IMPACT_NOISE_DUR + FIST_IMPACT_NOISE_STOP_PAD
+        );
+      }
+
+      // Phase 12-1(b): 3-tier scale-based destruction sound ('small' | 'medium' | 'large')
+      playDestruction(scale = DESTRUCT_SCALE_SMALL, intensity = 0.7, combo = 0, isDomino = false) {
+        if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const power = Math.min(DESTRUCT_POWER_MAX, Math.max(DESTRUCT_POWER_MIN, intensity));
+        const pitchMult = this.getComboPitchMult(combo);
+        const rumblePitchMult = 1.0 + (pitchMult - 1.0) * DESTRUCT_RUMBLE_PITCH_WEIGHT;
+
+        if (scale === DESTRUCT_SCALE_LARGE) {
+          if (now - this.lastLargeDestructTime < DESTRUCT_LARGE_MIN_GAP) return;
+          this.lastLargeDestructTime = now;
+
+          // 1. Thick deep sub-bass sine anchor with long decay
+          const sub = this.ctx.createOscillator();
+          sub.type = 'sine';
+          sub.frequency.setValueAtTime(DESTRUCT_LARGE_SUB_START_HZ + Math.random() * DESTRUCT_LARGE_SUB_RAND_HZ, now);
+          sub.frequency.exponentialRampToValueAtTime(DESTRUCT_LARGE_SUB_END_HZ, now + DESTRUCT_LARGE_SUB_DUR);
+          const subGain = this.ctx.createGain();
+          subGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+          subGain.gain.linearRampToValueAtTime(DESTRUCT_LARGE_SUB_GAIN * power, now + DESTRUCT_LARGE_SUB_ATTACK);
+          subGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + DESTRUCT_LARGE_SUB_DUR);
+          sub.connect(subGain);
+          subGain.connect(this.master);
+          sub.start(now);
+          sub.stop(now + DESTRUCT_LARGE_SUB_DUR + DESTRUCT_STOP_PAD);
+
+          // 2. Warm low-passed triangle harmonic rumble for thick low-end body
+          const rumble = this.ctx.createOscillator();
+          rumble.type = 'triangle';
+          rumble.frequency.setValueAtTime(DESTRUCT_LARGE_RUMBLE_START_HZ, now);
+          rumble.frequency.exponentialRampToValueAtTime(DESTRUCT_LARGE_RUMBLE_END_HZ, now + DESTRUCT_LARGE_RUMBLE_DUR);
+          const rFilter = this.ctx.createBiquadFilter();
+          rFilter.type = 'lowpass';
+          rFilter.frequency.setValueAtTime(DESTRUCT_LARGE_RUMBLE_FILTER_HZ, now);
+          const rGain = this.ctx.createGain();
+          rGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+          rGain.gain.linearRampToValueAtTime(DESTRUCT_LARGE_RUMBLE_GAIN * power, now + DESTRUCT_LARGE_RUMBLE_ATTACK);
+          rGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + DESTRUCT_LARGE_RUMBLE_DUR);
+          rumble.connect(rFilter);
+          rFilter.connect(rGain);
+          rGain.connect(this.master);
+          rumble.start(now);
+          rumble.stop(now + DESTRUCT_LARGE_RUMBLE_DUR + DESTRUCT_STOP_PAD);
+
+          // 3. Long roaring low-passed collapse / explosion blast noise
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = this.noiseBuffer;
+          const nFilter = this.ctx.createBiquadFilter();
+          nFilter.type = 'lowpass';
+          nFilter.frequency.setValueAtTime(DESTRUCT_LARGE_NOISE_START_HZ, now);
+          nFilter.frequency.exponentialRampToValueAtTime(DESTRUCT_LARGE_NOISE_END_HZ, now + DESTRUCT_LARGE_NOISE_DUR);
+          nFilter.Q.value = DESTRUCT_LARGE_NOISE_Q;
+          const nGain = this.ctx.createGain();
+          nGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+          nGain.gain.linearRampToValueAtTime(DESTRUCT_LARGE_NOISE_GAIN * power, now + DESTRUCT_LARGE_NOISE_ATTACK);
+          nGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + DESTRUCT_LARGE_NOISE_DUR);
+          noise.connect(nFilter);
+          nFilter.connect(nGain);
+          nGain.connect(this.master);
+          noise.start(
+            now,
+            Math.random() * DESTRUCT_NOISE_OFFSET_MAX,
+            DESTRUCT_LARGE_NOISE_DUR + DESTRUCT_STOP_PAD
+          );
+
+          // 4. Delayed low-end reverberant aftershock tail for lasting weight
+          const tailStart = now + DESTRUCT_LARGE_TAIL_DELAY;
+          const tail = this.ctx.createOscillator();
+          tail.type = 'sine';
+          tail.frequency.setValueAtTime(DESTRUCT_LARGE_TAIL_START_HZ, tailStart);
+          tail.frequency.exponentialRampToValueAtTime(DESTRUCT_LARGE_TAIL_END_HZ, tailStart + DESTRUCT_LARGE_TAIL_DUR);
+          const tGain = this.ctx.createGain();
+          tGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, tailStart);
+          tGain.gain.linearRampToValueAtTime(DESTRUCT_LARGE_TAIL_GAIN * power, tailStart + DESTRUCT_LARGE_SUB_ATTACK);
+          tGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, tailStart + DESTRUCT_LARGE_TAIL_DUR);
+          tail.connect(tGain);
+          tGain.connect(this.master);
+          tail.start(tailStart);
+          tail.stop(tailStart + DESTRUCT_LARGE_TAIL_DUR + DESTRUCT_STOP_PAD);
+          return;
+        }
+
+        if (scale === DESTRUCT_SCALE_MEDIUM) {
+          if (now - this.lastMediumDestructTime < DESTRUCT_MEDIUM_MIN_GAP) return;
+          this.lastMediumDestructTime = now;
+
+          const noiseDur = DESTRUCT_MEDIUM_NOISE_DUR + power * DESTRUCT_MEDIUM_NOISE_DUR_SCALE;
+          const bodyDur = DESTRUCT_MEDIUM_BODY_DUR + power * DESTRUCT_MEDIUM_BODY_DUR_SCALE;
+
+          // 1. Wider multi-block concrete/glass shatter burst
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = this.noiseBuffer;
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(
+            (DESTRUCT_MEDIUM_NOISE_START_HZ + Math.random() * DESTRUCT_MEDIUM_NOISE_RAND_HZ) * pitchMult,
+            now
+          );
+          filter.frequency.exponentialRampToValueAtTime(DESTRUCT_MEDIUM_NOISE_END_HZ * pitchMult, now + noiseDur);
+          filter.Q.value = DESTRUCT_MEDIUM_NOISE_Q;
+          const nGain = this.ctx.createGain();
+          nGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+          nGain.gain.linearRampToValueAtTime(DESTRUCT_MEDIUM_NOISE_GAIN * power, now + DESTRUCT_MEDIUM_NOISE_ATTACK);
+          nGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + noiseDur);
+          noise.connect(filter);
+          filter.connect(nGain);
+          nGain.connect(this.master);
+          noise.start(now, Math.random() * DESTRUCT_NOISE_OFFSET_MAX, noiseDur + DESTRUCT_STOP_PAD);
+
+          // 2. Slightly delayed secondary fracture crunch for multi-block / crack density
+          const echoStart = now + DESTRUCT_MEDIUM_ECHO_DELAY;
+          const echoNoise = this.ctx.createBufferSource();
+          echoNoise.buffer = this.noiseBuffer;
+          const eFilter = this.ctx.createBiquadFilter();
+          eFilter.type = 'bandpass';
+          eFilter.frequency.setValueAtTime(DESTRUCT_MEDIUM_NOISE_START_HZ * pitchMult, echoStart);
+          eFilter.frequency.exponentialRampToValueAtTime(
+            DESTRUCT_MEDIUM_NOISE_END_HZ * pitchMult,
+            echoStart + noiseDur * DESTRUCT_MEDIUM_ECHO_DUR_RATIO
+          );
+          eFilter.Q.value = DESTRUCT_MEDIUM_NOISE_Q;
+          const eGain = this.ctx.createGain();
+          eGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, echoStart);
+          eGain.gain.linearRampToValueAtTime(DESTRUCT_MEDIUM_ECHO_GAIN * power, echoStart + DESTRUCT_MEDIUM_NOISE_ATTACK);
+          eGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, echoStart + noiseDur * DESTRUCT_MEDIUM_ECHO_DUR_RATIO);
+          echoNoise.connect(eFilter);
+          eFilter.connect(eGain);
+          eGain.connect(this.master);
+          echoNoise.start(echoStart, Math.random() * DESTRUCT_NOISE_OFFSET_MAX, noiseDur * DESTRUCT_MEDIUM_ECHO_STOP_RATIO);
+
+          // 3. Deeper triangle collapse body
+          const body = this.ctx.createOscillator();
+          body.type = 'triangle';
+          body.frequency.setValueAtTime(
+            (DESTRUCT_MEDIUM_BODY_START_HZ + Math.random() * DESTRUCT_MEDIUM_BODY_RAND_HZ) * rumblePitchMult,
+            now
+          );
+          body.frequency.exponentialRampToValueAtTime(DESTRUCT_MEDIUM_BODY_END_HZ * rumblePitchMult, now + bodyDur);
+          const bGain = this.ctx.createGain();
+          bGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+          bGain.gain.linearRampToValueAtTime(DESTRUCT_MEDIUM_BODY_GAIN * power, now + DESTRUCT_MEDIUM_BODY_ATTACK);
+          bGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + bodyDur);
+          body.connect(bGain);
+          bGain.connect(this.master);
+          body.start(now);
+          body.stop(now + bodyDur + DESTRUCT_STOP_PAD);
+
+          // 4. Medium-tier sub-sine reinforcement
+          const sub = this.ctx.createOscillator();
+          sub.type = 'sine';
+          sub.frequency.setValueAtTime(DESTRUCT_MEDIUM_SUB_START_HZ * rumblePitchMult, now);
+          sub.frequency.exponentialRampToValueAtTime(DESTRUCT_MEDIUM_SUB_END_HZ, now + DESTRUCT_MEDIUM_SUB_DUR);
+          const sGain = this.ctx.createGain();
+          sGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+          sGain.gain.linearRampToValueAtTime(DESTRUCT_MEDIUM_SUB_GAIN * power, now + DESTRUCT_MEDIUM_BODY_ATTACK);
+          sGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + DESTRUCT_MEDIUM_SUB_DUR);
+          sub.connect(sGain);
+          sGain.connect(this.master);
+          sub.start(now);
+          sub.stop(now + DESTRUCT_MEDIUM_SUB_DUR + DESTRUCT_STOP_PAD);
+          return;
+        }
+
+        // Default: DESTRUCT_SCALE_SMALL (tight single normal block break)
+        const minGap = isDomino ? DESTRUCT_SMALL_DOMINO_MIN_GAP : DESTRUCT_SMALL_MIN_GAP;
+        if (now - this.lastSmallDestructTime < minGap) return;
+        this.lastSmallDestructTime = now;
+        this.lastCrashTime = now;
+
+        const gainScale = isDomino ? DESTRUCT_DOMINO_GAIN_SCALE : 1.0;
+        const noiseDur = DESTRUCT_SMALL_NOISE_DUR + power * DESTRUCT_SMALL_NOISE_DUR_SCALE;
+        const bodyDur = DESTRUCT_SMALL_BODY_DUR + power * DESTRUCT_SMALL_BODY_DUR_SCALE;
+
+        // 1. Crisp single-block shatter burst (pitch rises subtly with combo)
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(
+          (DESTRUCT_SMALL_NOISE_START_HZ + Math.random() * DESTRUCT_SMALL_NOISE_RAND_HZ) * pitchMult,
+          now
+        );
+        filter.frequency.exponentialRampToValueAtTime(DESTRUCT_SMALL_NOISE_END_HZ * pitchMult, now + noiseDur);
+        filter.Q.value = DESTRUCT_SMALL_NOISE_Q;
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+        nGain.gain.linearRampToValueAtTime(DESTRUCT_SMALL_NOISE_GAIN * power * gainScale, now + DESTRUCT_SMALL_NOISE_ATTACK);
+        nGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + noiseDur);
         noise.connect(filter);
         filter.connect(nGain);
         nGain.connect(this.master);
+        noise.start(now, Math.random() * DESTRUCT_NOISE_OFFSET_MAX, noiseDur + DESTRUCT_STOP_PAD);
 
-        const offset = Math.random() * 0.5;
-        noise.start(now, offset, 0.36);
-
-        // 2. Deep kaiju-scale low-end rumble (slightly pitched up with combo)
+        // 2. Compact low-mid concrete thump
         const osc = this.ctx.createOscillator();
         osc.type = 'triangle';
-        const baseFreq = ((isDomino ? 66 : 82) + Math.random() * 18) * rumblePitchMult;
-        osc.frequency.setValueAtTime(baseFreq, now);
-        osc.frequency.exponentialRampToValueAtTime(26 * rumblePitchMult, now + 0.24 + power * 0.18);
-
+        osc.frequency.setValueAtTime(
+          (DESTRUCT_SMALL_BODY_START_HZ + Math.random() * DESTRUCT_SMALL_BODY_RAND_HZ) * rumblePitchMult,
+          now
+        );
+        osc.frequency.exponentialRampToValueAtTime(DESTRUCT_SMALL_BODY_END_HZ * rumblePitchMult, now + bodyDur);
         const oGain = this.ctx.createGain();
-        const peakO = (isDomino ? 0.28 : 0.52) * power;
-        oGain.gain.setValueAtTime(0.001, now);
-        oGain.gain.linearRampToValueAtTime(peakO, now + 0.012);
-        oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26 + power * 0.2);
-
+        oGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+        oGain.gain.linearRampToValueAtTime(DESTRUCT_SMALL_BODY_GAIN * power * gainScale, now + DESTRUCT_SMALL_BODY_ATTACK);
+        oGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + bodyDur);
         osc.connect(oGain);
         oGain.connect(this.master);
         osc.start(now);
-        osc.stop(now + 0.5);
+        osc.stop(now + bodyDur + DESTRUCT_STOP_PAD);
+      }
+
+      playCrash(intensity = 0.7, isDomino = false, combo = 0, blockCount = 1) {
+        const scale = (!isDomino && blockCount >= DESTRUCT_MEDIUM_MIN_BLOCKS)
+          ? DESTRUCT_SCALE_MEDIUM
+          : DESTRUCT_SCALE_SMALL;
+        this.playDestruction(scale, intensity, combo, isDomino);
       }
 
       playBounce(intensity = 0.4) {
@@ -1597,56 +1987,57 @@
       playSmgShot() {
         if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
         const now = this.ctx.currentTime;
-        const jitter = 0.94 + Math.random() * 0.12;
+        // Phase 12-1(c): Random ±5% per-shot pitch variation to eliminate rapid-fire monotony
+        const pitchMult = 1.0 + (Math.random() * 2 - 1) * SMG_SHOT_PITCH_JITTER;
 
-        // 1. Snappy rapid-fire plasma SMG pulse (short 75ms tail for crisp 7 rps cadence)
+        // 1. Snappy rapid-fire plasma SMG pulse (short tail for crisp 7 rps cadence)
         const zap = this.ctx.createOscillator();
         zap.type = 'sawtooth';
-        zap.frequency.setValueAtTime(1420 * jitter, now);
-        zap.frequency.exponentialRampToValueAtTime(240 * jitter, now + 0.062);
+        zap.frequency.setValueAtTime(SMG_SHOT_ZAP_START_HZ * pitchMult, now);
+        zap.frequency.exponentialRampToValueAtTime(SMG_SHOT_ZAP_END_HZ * pitchMult, now + SMG_SHOT_ZAP_SWEEP_DUR);
         const zFilter = this.ctx.createBiquadFilter();
         zFilter.type = 'bandpass';
-        zFilter.frequency.setValueAtTime(2200 * jitter, now);
-        zFilter.frequency.exponentialRampToValueAtTime(620, now + 0.062);
-        zFilter.Q.value = 1.6;
+        zFilter.frequency.setValueAtTime(SMG_SHOT_ZAP_FILTER_START_HZ * pitchMult, now);
+        zFilter.frequency.exponentialRampToValueAtTime(SMG_SHOT_ZAP_FILTER_END_HZ * pitchMult, now + SMG_SHOT_ZAP_SWEEP_DUR);
+        zFilter.Q.value = SMG_SHOT_ZAP_FILTER_Q;
         const zGain = this.ctx.createGain();
-        zGain.gain.setValueAtTime(0.001, now);
-        zGain.gain.linearRampToValueAtTime(0.24, now + 0.003);
-        zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.072);
+        zGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+        zGain.gain.linearRampToValueAtTime(SMG_SHOT_ZAP_GAIN, now + SMG_SHOT_ZAP_ATTACK);
+        zGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + SMG_SHOT_ZAP_DECAY);
         zap.connect(zFilter);
         zFilter.connect(zGain);
         zGain.connect(this.master);
         zap.start(now);
-        zap.stop(now + 0.082);
+        zap.stop(now + SMG_SHOT_ZAP_STOP);
 
         // 2. Tight percussive mechanical bolt thump
         const kick = this.ctx.createOscillator();
         kick.type = 'triangle';
-        kick.frequency.setValueAtTime(215 * jitter, now);
-        kick.frequency.exponentialRampToValueAtTime(68, now + 0.048);
+        kick.frequency.setValueAtTime(SMG_SHOT_KICK_START_HZ * pitchMult, now);
+        kick.frequency.exponentialRampToValueAtTime(SMG_SHOT_KICK_END_HZ * pitchMult, now + SMG_SHOT_KICK_SWEEP_DUR);
         const kGain = this.ctx.createGain();
-        kGain.gain.setValueAtTime(0.001, now);
-        kGain.gain.linearRampToValueAtTime(0.26, now + 0.002);
-        kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.056);
+        kGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+        kGain.gain.linearRampToValueAtTime(SMG_SHOT_KICK_GAIN, now + SMG_SHOT_KICK_ATTACK);
+        kGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + SMG_SHOT_KICK_DECAY);
         kick.connect(kGain);
         kGain.connect(this.master);
         kick.start(now);
-        kick.stop(now + 0.065);
+        kick.stop(now + SMG_SHOT_KICK_STOP);
 
         // 3. Crisp high-frequency muzzle snap
         const noise = this.ctx.createBufferSource();
         noise.buffer = this.noiseBuffer;
         const nFilter = this.ctx.createBiquadFilter();
         nFilter.type = 'highpass';
-        nFilter.frequency.setValueAtTime(1900, now);
+        nFilter.frequency.setValueAtTime(SMG_SHOT_NOISE_HP_HZ * pitchMult, now);
         const nGain = this.ctx.createGain();
-        nGain.gain.setValueAtTime(0.001, now);
-        nGain.gain.linearRampToValueAtTime(0.16, now + 0.002);
-        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
+        nGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+        nGain.gain.linearRampToValueAtTime(SMG_SHOT_NOISE_GAIN, now + SMG_SHOT_NOISE_ATTACK);
+        nGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + SMG_SHOT_NOISE_DECAY);
         noise.connect(nFilter);
         nFilter.connect(nGain);
         nGain.connect(this.master);
-        noise.start(now, Math.random() * 0.45, 0.055);
+        noise.start(now, Math.random() * DESTRUCT_NOISE_OFFSET_MAX, SMG_SHOT_NOISE_DUR);
       }
 
       playChargeReady() {
@@ -1930,59 +2321,46 @@
         noise.start(now, Math.random() * 0.4, 0.38);
       }
 
-      playChargeBlast(isFinal = false) {
+      playChargeBlast(isFinal = false, combo = 0) {
         if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
         const now = this.ctx.currentTime;
-        if (!isFinal && now - this.lastChargeBlastTime < 0.055) return;
+        if (!isFinal && now - this.lastChargeBlastTime < CHARGE_BLAST_CORRIDOR_MIN_GAP) return;
         this.lastChargeBlastTime = now;
 
-        const dur = isFinal ? 0.78 : 0.42;
-        const scale = isFinal ? 1.25 : 0.92;
+        // Phase 12-1(b): Final Charge Shot explosion uses Large-tier thick low-end & long tail; corridor uses Medium-tier
+        if (isFinal) {
+          this.playDestruction(DESTRUCT_SCALE_LARGE, CHARGE_FINAL_DESTRUCT_INTENSITY, 0, false);
+        } else {
+          this.playDestruction(DESTRUCT_SCALE_MEDIUM, CHARGE_CORRIDOR_DESTRUCT_INTENSITY, combo, false);
+        }
 
-        // 1. Heavy sub-bass detonation shock
-        const sub = this.ctx.createOscillator();
-        sub.type = 'sine';
-        sub.frequency.setValueAtTime((isFinal ? 102 : 90) + Math.random() * 14, now);
-        sub.frequency.exponentialRampToValueAtTime(19, now + dur);
-        const subGain = this.ctx.createGain();
-        subGain.gain.setValueAtTime(0.001, now);
-        subGain.gain.linearRampToValueAtTime(Math.min(0.82, 0.60 * scale), now + 0.01);
-        subGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-        sub.connect(subGain);
-        subGain.connect(this.master);
-        sub.start(now);
-        sub.stop(now + dur + 0.04);
-
-        // 2. Low-mid crunching rumble
+        // Signature plasma-crunch detonation overtone
+        const dur = isFinal ? CHARGE_BLAST_FINAL_MID_DUR : CHARGE_BLAST_CORRIDOR_MID_DUR;
+        const scale = isFinal ? CHARGE_BLAST_FINAL_MID_SCALE : CHARGE_BLAST_CORRIDOR_MID_SCALE;
         const mid = this.ctx.createOscillator();
-        mid.type = 'triangle';
-        mid.frequency.setValueAtTime(155 + Math.random() * 35, now);
-        mid.frequency.exponentialRampToValueAtTime(30, now + dur * 0.72);
+        mid.type = 'sawtooth';
+        mid.frequency.setValueAtTime(
+          (isFinal ? CHARGE_BLAST_FINAL_MID_START_HZ : CHARGE_BLAST_CORRIDOR_MID_START_HZ) + Math.random() * CHARGE_BLAST_MID_RAND_HZ,
+          now
+        );
+        mid.frequency.exponentialRampToValueAtTime(CHARGE_BLAST_MID_END_HZ, now + dur * CHARGE_BLAST_MID_SWEEP_RATIO);
+        const mFilter = this.ctx.createBiquadFilter();
+        mFilter.type = 'bandpass';
+        mFilter.frequency.setValueAtTime(
+          isFinal ? CHARGE_BLAST_FINAL_FILTER_START_HZ : CHARGE_BLAST_CORRIDOR_FILTER_START_HZ,
+          now
+        );
+        mFilter.frequency.exponentialRampToValueAtTime(CHARGE_BLAST_FILTER_END_HZ, now + dur * CHARGE_BLAST_MID_SWEEP_RATIO);
+        mFilter.Q.value = CHARGE_BLAST_FILTER_Q;
         const midGain = this.ctx.createGain();
-        midGain.gain.setValueAtTime(0.001, now);
-        midGain.gain.linearRampToValueAtTime(0.32 * scale, now + 0.008);
-        midGain.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.76);
-        mid.connect(midGain);
+        midGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+        midGain.gain.linearRampToValueAtTime(CHARGE_BLAST_MID_GAIN * scale, now + CHARGE_BLAST_MID_ATTACK);
+        midGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + dur * CHARGE_BLAST_MID_DECAY_RATIO);
+        mid.connect(mFilter);
+        mFilter.connect(midGain);
         midGain.connect(this.master);
         mid.start(now);
-        mid.stop(now + dur * 0.8);
-
-        // 3. Thick low-passed explosive blast roar
-        const noise = this.ctx.createBufferSource();
-        noise.buffer = this.noiseBuffer;
-        const nFilter = this.ctx.createBiquadFilter();
-        nFilter.type = 'lowpass';
-        nFilter.frequency.setValueAtTime(isFinal ? 1250 : 950, now);
-        nFilter.frequency.exponentialRampToValueAtTime(110, now + dur);
-        nFilter.Q.value = 0.9;
-        const nGain = this.ctx.createGain();
-        nGain.gain.setValueAtTime(0.001, now);
-        nGain.gain.linearRampToValueAtTime(Math.min(0.75, 0.54 * scale), now + 0.008);
-        nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-        noise.connect(nFilter);
-        nFilter.connect(nGain);
-        nGain.connect(this.master);
-        noise.start(now, Math.random() * 0.3, Math.min(1.1, dur + 0.05));
+        mid.stop(now + dur * CHARGE_BLAST_MID_STOP_RATIO);
       }
 
       playReset() {
@@ -2028,19 +2406,8 @@
         if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
         const now = this.ctx.currentTime;
 
-        // 1. Massive seismic sub-bass drop (slow-mo impact weight)
-        const sub = this.ctx.createOscillator();
-        sub.type = 'sine';
-        sub.frequency.setValueAtTime(92, now);
-        sub.frequency.exponentialRampToValueAtTime(18, now + 1.05);
-        const subGain = this.ctx.createGain();
-        subGain.gain.setValueAtTime(0.001, now);
-        subGain.gain.linearRampToValueAtTime(0.85, now + 0.015);
-        subGain.gain.exponentialRampToValueAtTime(0.001, now + 1.10);
-        sub.connect(subGain);
-        subGain.connect(this.master);
-        sub.start(now);
-        sub.stop(now + 1.15);
+        // 1. Phase 12-1(b): Large-tier thick low-end & long reverberant collapse tail
+        this.playDestruction(DESTRUCT_SCALE_LARGE, TOWER_COLLAPSE_DESTRUCT_INTENSITY, 0, false);
 
         // 2. Deep metallic girder groan + shockwave sweep
         const metal = this.ctx.createOscillator();
@@ -2054,7 +2421,7 @@
         mFilter.Q.value = 2.0;
         const mGain = this.ctx.createGain();
         mGain.gain.setValueAtTime(0.001, now);
-        mGain.gain.linearRampToValueAtTime(0.32, now + 0.02);
+        mGain.gain.linearRampToValueAtTime(0.34, now + 0.02);
         mGain.gain.exponentialRampToValueAtTime(0.001, now + 0.76);
         metal.connect(mFilter);
         mFilter.connect(mGain);
@@ -2062,24 +2429,7 @@
         metal.start(now);
         metal.stop(now + 0.80);
 
-        // 3. Roaring shockwave blast noise
-        const noise = this.ctx.createBufferSource();
-        noise.buffer = this.noiseBuffer;
-        const nFilter = this.ctx.createBiquadFilter();
-        nFilter.type = 'lowpass';
-        nFilter.frequency.setValueAtTime(1600, now);
-        nFilter.frequency.exponentialRampToValueAtTime(120, now + 0.95);
-        nFilter.Q.value = 0.85;
-        const nGain = this.ctx.createGain();
-        nGain.gain.setValueAtTime(0.001, now);
-        nGain.gain.linearRampToValueAtTime(0.68, now + 0.012);
-        nGain.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
-        noise.connect(nFilter);
-        nFilter.connect(nGain);
-        nGain.connect(this.master);
-        noise.start(now, 0, 1.05);
-
-        // 4. Golden landmark bonus fanfare arpeggio
+        // 3. Golden landmark bonus fanfare arpeggio
         [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
           const t0 = now + 0.12 + idx * 0.065;
           const osc = this.ctx.createOscillator();
@@ -2194,23 +2544,10 @@
         if (now - this.lastTowerCrackTime < 0.08) return;
         this.lastTowerCrackTime = now;
 
-        // Sharp reinforced-concrete fracture snap + resonant metallic stress ring
-        const noise = this.ctx.createBufferSource();
-        noise.buffer = this.noiseBuffer;
-        const filter = this.ctx.createBiquadFilter();
-        filter.type = 'bandpass';
-        filter.frequency.setValueAtTime(1650 + Math.random() * 350, now);
-        filter.frequency.exponentialRampToValueAtTime(380, now + 0.20);
-        filter.Q.value = 1.4;
-        const nGain = this.ctx.createGain();
-        nGain.gain.setValueAtTime(0.001, now);
-        nGain.gain.linearRampToValueAtTime(0.42, now + 0.005);
-        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-        noise.connect(filter);
-        filter.connect(nGain);
-        nGain.connect(this.master);
-        noise.start(now, Math.random() * 0.35, 0.24);
+        // Phase 12-1(b): Medium-tier destruction body for Landmark Tower structural fracture
+        this.playDestruction(DESTRUCT_SCALE_MEDIUM, TOWER_CRACK_DESTRUCT_INTENSITY, 0, false);
 
+        // Sharp reinforced-concrete fracture snap + resonant metallic stress ring
         const osc = this.ctx.createOscillator();
         osc.type = 'sawtooth';
         osc.frequency.setValueAtTime(240, now);
@@ -2474,35 +2811,25 @@
         if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
         const now = this.ctx.currentTime;
 
-        // Deep fiery tank rupture + crackling explosion
-        const sub = this.ctx.createOscillator();
-        sub.type = 'sine';
-        sub.frequency.setValueAtTime(108, now);
-        sub.frequency.exponentialRampToValueAtTime(22, now + 0.48);
-        const sGain = this.ctx.createGain();
-        sGain.gain.setValueAtTime(0.001, now);
-        sGain.gain.linearRampToValueAtTime(0.68, now + 0.01);
-        sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.50);
-        sub.connect(sGain);
-        sGain.connect(this.master);
-        sub.start(now);
-        sub.stop(now + 0.52);
+        // Phase 12-1(b): Large-tier thick low-end & long reverberant tail for fuel tank detonation
+        this.playDestruction(DESTRUCT_SCALE_LARGE, FUEL_TANK_DESTRUCT_INTENSITY, 0, false);
 
+        // High-energy fiery rupture crackle signature
         const noise = this.ctx.createBufferSource();
         noise.buffer = this.noiseBuffer;
         const filter = this.ctx.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(1600, now);
-        filter.frequency.exponentialRampToValueAtTime(140, now + 0.46);
-        filter.Q.value = 0.9;
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(FUEL_TANK_CRACKLE_START_HZ, now);
+        filter.frequency.exponentialRampToValueAtTime(FUEL_TANK_CRACKLE_END_HZ, now + FUEL_TANK_CRACKLE_SWEEP_DUR);
+        filter.Q.value = FUEL_TANK_CRACKLE_Q;
         const nGain = this.ctx.createGain();
-        nGain.gain.setValueAtTime(0.001, now);
-        nGain.gain.linearRampToValueAtTime(0.58, now + 0.008);
-        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+        nGain.gain.setValueAtTime(SOUND_ENV_MIN_GAIN, now);
+        nGain.gain.linearRampToValueAtTime(FUEL_TANK_CRACKLE_GAIN, now + FUEL_TANK_CRACKLE_ATTACK);
+        nGain.gain.exponentialRampToValueAtTime(SOUND_ENV_MIN_GAIN, now + FUEL_TANK_CRACKLE_DECAY_DUR);
         noise.connect(filter);
         filter.connect(nGain);
         nGain.connect(this.master);
-        noise.start(now, Math.random() * 0.25, 0.52);
+        noise.start(now, Math.random() * DESTRUCT_NOISE_OFFSET_MAX, FUEL_TANK_CRACKLE_STOP_DUR);
       }
 
       playTankFire() {
@@ -4252,9 +4579,19 @@
     let resultElapsed = 0;
     let resetHoldProgress = 0; // 0..1 VR grip long-press progress
     let resetFlashTimer = 0;   // Brief confirmation flash after reset
+    let hitstopTimer = 0;      // Phase 12-2: Real-time countdown for major-impact hitstop (non-reentrant)
     let slowMoTimer = 0;       // Real-time countdown for Landmark Tower collapse slow-motion
+    let lastAttackGraceActive = false; // Phase 12-3: True during post-45s wait for in-flight player projectiles
+    let lastAttackGraceTimer = 0;      // Phase 12-3: Elapsed real-time seconds inside last-attack grace period
     let hudNeedsRedraw = true;
     let lastHudDrawTime = -1;
+
+    // Phase 12-2: Trigger 0.06s near-zero simulation hitstop (non-reentrant; tracking/input/render unaffected)
+    function triggerHitstop() {
+      if (gameState !== 'PLAYING' || hitstopTimer > 0) return false;
+      hitstopTimer = HITSTOP_DURATION;
+      return true;
+    }
 
     // Phase 6-2: Finishing Move (1 use per play) state
     let finisherUsesLeft = FINISHER_MAX_USES;
@@ -4394,7 +4731,7 @@
         hudNeedsRedraw = true;
       }
 
-      if (gameState !== 'PLAYING' || chargeShot.state !== 'IDLE') {
+      if (gameState !== 'PLAYING' || lastAttackGraceActive || chargeShot.state !== 'IDLE') {
         if (isPassiveRecovering) {
           isPassiveRecovering = false;
           hudNeedsRedraw = true;
@@ -5901,7 +6238,7 @@
         hand.triggerHeld = true;
         if (gameState === 'PLAYING') {
           // Phase 10-A: Unified both-hands controls (100% gauge -> hold Charge Shot; <100% -> hold rapid-fire SMG)
-          if (!isEnergyAttackBusy() && !isBarrierBlockingActions()) {
+          if (!lastAttackGraceActive && !isEnergyAttackBusy() && !isBarrierBlockingActions()) {
             if (beamGauge >= 100) {
               hand.smgHoldActive = false;
               smgState.burstRemaining = 0;
@@ -6311,7 +6648,7 @@
     }
 
     function startChargeShot(sourceType, handRef) {
-      if (isEnergyAttackBusy() || isBarrierBlockingActions() || gameState !== 'PLAYING' || beamGauge < 100) return;
+      if (isEnergyAttackBusy() || isBarrierBlockingActions() || gameState !== 'PLAYING' || lastAttackGraceActive || beamGauge < 100) return;
       markAttackAction();
       smgState.burstRemaining = 0;
       chargeShot.state = 'CHARGING';
@@ -6358,6 +6695,10 @@
 
     function handleChargeShotRelease(aimClientX = null, aimClientY = null) {
       if (chargeShot.state !== 'CHARGING') return;
+      if (lastAttackGraceActive) {
+        cancelChargeShot();
+        return;
+      }
       const heldTime = chargeShot.chargeTime;
       const srcType = chargeShot.sourceType;
       const handRef = chargeShot.hand;
@@ -6511,7 +6852,8 @@
       if (towerState.collapsed) return;
       towerState.collapsed = true;
 
-      // 0.3s real-time slow motion (timeScale = 0.25)
+      // Phase 12-2: Chain 0.06s hitstop (0.05x) -> 0.30s real-time slow motion (0.25x)
+      triggerHitstop();
       slowMoTimer = TOWER_SLOWMO_DURATION;
 
       // Huge landmark collapse bonus + trigger/extend 更地RUSH + HUD popup
@@ -7058,6 +7400,7 @@
       );
 
       spawnBurst(heli.pos, heli.vel, 1.05);
+      sound.playFistImpactLayer(Math.min(FIST_IMPACT_POWER_MAX, speed / FIST_IMPACT_SPEED_NORM));
       sound.playHeliHit();
       if (handRef) {
         pulseHandHaptics(handRef, 0.92, 110, 0);
@@ -7107,7 +7450,7 @@
       if (heli.state === 'GONE') return;
 
       if (heli.state === 'RESPAWNING') {
-        if (gameState === 'PLAYING') {
+        if (gameState === 'PLAYING' && !lastAttackGraceActive) {
           heli.respawnTimer -= dt;
           if (heli.respawnTimer <= 0) {
             heli.respawnCount++;
@@ -7403,6 +7746,7 @@
       attackHeli.deflectOffset.copy(atkTmpVec);
 
       spawnSparksOnly(attackHeli.pos, 18, 1.15);
+      sound.playFistImpactLayer(Math.min(FIST_IMPACT_POWER_MAX, speed / FIST_IMPACT_SPEED_NORM));
       sound.playMetalDeflect();
       if (handRef) {
         pulseHandHaptics(handRef, 0.65, 65, 0);
@@ -7500,7 +7844,7 @@
       if (attackHeli.state === 'GONE') return;
 
       if (attackHeli.state === 'WAITING') {
-        if (gameState === 'PLAYING') {
+        if (gameState === 'PLAYING' && !lastAttackGraceActive) {
           attackHeli.spawnTimer -= dt;
           if (attackHeli.spawnTimer <= 0) {
             attackHeli.state = 'FLYING';
@@ -7574,7 +7918,7 @@
         }
 
         // Phase 9-2: Difficulty-scaled Attack Heli missile interval (normal vs Final Phase / RUSH)
-        if (gameState === 'PLAYING' && attackHeli.entryProgress >= 0.85) {
+        if (gameState === 'PLAYING' && !lastAttackGraceActive && attackHeli.entryProgress >= 0.85) {
           const diff = getCurrentDifficulty();
           const missileInterval = (rushState.active || finalPhaseActive)
             ? diff.rushMissileInterval
@@ -8016,6 +8360,7 @@
 
         spawnShockwave(m.pos, m.dir, 0.015, 0.14, 0.20, 0x88f4ff);
         spawnSparksOnly(m.pos, 18, 1.25);
+        sound.playFistImpactLayer(Math.min(FIST_IMPACT_POWER_MAX, speed / FIST_IMPACT_SPEED_NORM));
         sound.playMissileParry();
         if (handRef) {
           pulseHandHaptics(handRef, 0.96, 115, 0);
@@ -8218,6 +8563,7 @@
               blastFlashLight.visible = true;
               blastFlashIntensity = Math.max(blastFlashIntensity, 10.5);
 
+              triggerHitstop();
               crashAttackHeli(m.dir, true);
               const counterBonus = addDamageScore(PARRY_COUNTER_HELI_BONUS);
               const counterGauge = addBeamGauge(PARRY_COUNTER_HELI_GAUGE);
@@ -8253,6 +8599,7 @@
               blastFlashLight.visible = true;
               blastFlashIntensity = Math.max(blastFlashIntensity, 9.2);
 
+              triggerHitstop();
               sound.playMissileExplosion();
               sound.playCounterHit();
               damageBomberDrone(PARRY_COUNTER_DRONE_DAMAGE, m.dir, true);
@@ -8723,7 +9070,9 @@
         closestPointOnSegment(prevPos, currPos, t.pos, tankTmpVec);
         const hitR = FIST_RADIUS + TANK_HIT_RADIUS + 0.01;
         if (t.pos.distanceToSquared(tankTmpVec) <= hitR * hitR) {
-          damageTank(t, TANK_FIST_DAMAGE, handRef, false);
+          if (damageTank(t, TANK_FIST_DAMAGE, handRef, false)) {
+            sound.playFistImpactLayer(Math.min(FIST_IMPACT_POWER_MAX, speed / FIST_IMPACT_SPEED_NORM));
+          }
         }
       }
     }
@@ -8847,6 +9196,7 @@
 
         spawnShockwave(s.pos, s.dir, 0.02, 0.16, 0.22, 0x88f4ff);
         spawnSparksOnly(s.pos, 20, 1.25);
+        sound.playFistImpactLayer(Math.min(FIST_IMPACT_POWER_MAX, speed / FIST_IMPACT_SPEED_NORM));
         sound.playMissileParry();
         if (handRef) pulseHandHaptics(handRef, 0.96, 115, 0);
         parriedAny = true;
@@ -8879,6 +9229,7 @@
       // Phase 11-2: Hard intentional climax wave at 25s (up to 2 simultaneous tanks within cap)
       if (
         gameState === 'PLAYING' &&
+        !lastAttackGraceActive &&
         !hardPeakWaveTriggered &&
         diff.peakTankWaveTime >= 0 &&
         diff.peakTankWaveCount > 0 &&
@@ -8895,7 +9246,7 @@
         const t = tanks[i];
 
         if (t.state === 'WAITING' || t.state === 'RESPAWNING') {
-          if (gameState === 'PLAYING' && i < activeTankCap && !pauseTankSpawn) {
+          if (gameState === 'PLAYING' && !lastAttackGraceActive && i < activeTankCap && !pauseTankSpawn) {
             t.spawnTimer -= dt;
             if (t.spawnTimer <= 0) {
               spawnTankUnit(t);
@@ -8972,7 +9323,7 @@
         }
 
         // Fire large slow shell every 4.0s with 0.55s glowing muzzle telegraph
-        if (gameState === 'PLAYING') {
+        if (gameState === 'PLAYING' && !lastAttackGraceActive) {
           t.fireTimer -= dt;
           if (t.fireTimer <= TANK_TELEGRAPH_TIME) {
             const pulse = 0.5 + 0.5 * Math.sin(nowSec * 32.0);
@@ -9289,7 +9640,7 @@
       if (ufo.state === 'GONE') return;
 
       if (ufo.state === 'WAITING') {
-        if (gameState === 'PLAYING' && (GAME_DURATION - timeLeft) >= UFO_SPAWN_TIME) {
+        if (gameState === 'PLAYING' && !lastAttackGraceActive && (GAME_DURATION - timeLeft) >= UFO_SPAWN_TIME) {
           ufo.state = 'FLYING';
           ufo.hp = UFO_MAX_HP;
           ufo.dirX = Math.random() < 0.5 ? 1 : -1;
@@ -9741,6 +10092,7 @@
 
     function crashBomberDrone(hitDir, instantFromCharge = false) {
       if (bomberDrone.state !== 'FLYING') return;
+      triggerHitstop();
       cancelDroneTelegraph();
       bomberDrone.state = 'CRASHING';
       bomberDrone.crashTimer = 0;
@@ -9858,7 +10210,7 @@
 
       if (bomberDrone.state === 'WAITING') {
         const diff = getCurrentDifficulty();
-        if (gameState === 'PLAYING' && canSpawnBomberDrone(GAME_DURATION - timeLeft, diff)) {
+        if (gameState === 'PLAYING' && !lastAttackGraceActive && canSpawnBomberDrone(GAME_DURATION - timeLeft, diff)) {
           bomberDrone.state = 'FLYING';
           bomberDrone.patrolAngle = (Math.random() < 0.5 ? 0 : Math.PI);
           bomberDrone.flightTime = 0;
@@ -9924,7 +10276,7 @@
         }
 
         // Fixed 6.0s attack interval (strictly unchanged even during Final Phase or RUSH)
-        if (gameState === 'PLAYING' && bomberDrone.entryProgress >= 0.85) {
+        if (gameState === 'PLAYING' && !lastAttackGraceActive && bomberDrone.entryProgress >= 0.85) {
           bomberDrone.fireTimer -= dt;
           if (bomberDrone.fireTimer <= DRONE_TELEGRAPH_TIME && !bomberDrone.telegraphActive) {
             bomberDrone.telegraphActive = true;
@@ -10176,7 +10528,7 @@
         barrier.reflectFlash = Math.max(0, barrier.reflectFlash - rawDt);
       }
 
-      if (gameState !== 'PLAYING') {
+      if (gameState !== 'PLAYING' || lastAttackGraceActive) {
         if (barrier.state !== 'READY' || barrierGroup.visible) {
           resetBarrier();
         }
@@ -10844,7 +11196,10 @@
       }
 
       towerState.collapsed = false;
+      hitstopTimer = 0;
       slowMoTimer = 0;
+      lastAttackGraceActive = false;
+      lastAttackGraceTimer = 0;
       finisherUsesLeft = FINISHER_MAX_USES;
       finisherCooldown = 0;
       for (let i = 0; i < hands.length; i++) {
@@ -10883,6 +11238,115 @@
       gameElapsed = 0;
       hudPulse = 0;
       resultElapsed = 0;
+      hudNeedsRedraw = true;
+    }
+
+    // Phase 12-3: Last-Attack Grace Period helpers (player in-flight projectile check & clean transition)
+    function hasActivePlayerProjectiles() {
+      for (let i = 0; i < MAX_SMG_BULLETS; i++) {
+        if (smgBulletPool[i].active) return true;
+      }
+      if (chargeShot.state === 'FLYING') return true;
+      for (let i = 0; i < MAX_MISSILES; i++) {
+        if (missilePool[i].active && missilePool[i].state === 'PARRIED') return true;
+      }
+      for (let i = 0; i < MAX_TANK_SHELLS; i++) {
+        if (tankShellPool[i].active && tankShellPool[i].state === 'PARRIED') return true;
+      }
+      for (let i = 0; i < MAX_DRONE_ORBS; i++) {
+        if (droneOrbPool[i].active && droneOrbPool[i].state === 'REFLECTED') return true;
+      }
+      return false;
+    }
+
+    function clearEnemyProjectilesForGrace() {
+      for (let i = 0; i < MAX_MISSILES; i++) {
+        const m = missilePool[i];
+        if (m.active && m.state === 'ENEMY') {
+          m.active = false;
+          m.group.visible = false;
+        }
+      }
+      for (let i = 0; i < MAX_TANK_SHELLS; i++) {
+        const s = tankShellPool[i];
+        if (s.active && s.state === 'ENEMY') {
+          s.active = false;
+          s.group.visible = false;
+        }
+      }
+      for (let i = 0; i < MAX_DRONE_ORBS; i++) {
+        const orb = droneOrbPool[i];
+        if (orb.active && orb.state === 'ENEMY') {
+          orb.active = false;
+          orb.group.visible = false;
+        }
+      }
+      cancelDroneTelegraph();
+      for (let i = 0; i < TANK_POOL_SIZE; i++) {
+        tanks[i].muzzleMat.color.setHex(0x55220e);
+      }
+    }
+
+    function enterLastAttackGrace() {
+      lastAttackGraceActive = true;
+      lastAttackGraceTimer = 0;
+      timeLeft = 0;
+      if (chargeShot.state === 'CHARGING') {
+        cancelChargeShot();
+      }
+      smgState.burstRemaining = 0;
+      desktopFireKeyHeld = false;
+      desktopFireMouseHeld = false;
+      desktopSmgHoldActive = false;
+      if (isPointerDown && (pointerMode === 'charge' || pointerMode === 'smg' || pointerMode === 'right_punch')) {
+        pointerMode = 'cancelled';
+      }
+      for (let i = 0; i < hands.length; i++) {
+        hands[i].smgHoldActive = false;
+        hands[i].slamTimestamp = -999;
+      }
+      desktopFist.active = false;
+      desktopFist.mesh.visible = false;
+      resetBarrier();
+      clearEnemyProjectilesForGrace();
+      hudNeedsRedraw = true;
+    }
+
+    function finishGameToResult() {
+      timeLeft = 0;
+      lastAttackGraceActive = false;
+      lastAttackGraceTimer = 0;
+      gameState = 'RESULT';
+      resultElapsed = 0;
+      hitstopTimer = 0;
+      slowMoTimer = 0;
+      rushState.active = false;
+      rushState.timeLeft = 0;
+      recentBreakTimes.length = 0;
+      finalPhaseActive = false;
+      isPassiveRecovering = false;
+      isReliefValveActive = false;
+      desktopFireKeyHeld = false;
+      desktopFireMouseHeld = false;
+      desktopSmgHoldActive = false;
+      resetCombo();
+      if (totalDamage > sessionBestDamage) {
+        sessionBestDamage = totalDamage;
+        isNewSessionBest = true;
+      } else {
+        isNewSessionBest = false;
+      }
+      clearHudPopup();
+      resetSmg();
+      resetChargeShot();
+      clearMissiles();
+      clearTankShells();
+      cancelDroneTelegraph();
+      clearDroneOrbs();
+      resetBarrier();
+      desktopFist.active = false;
+      desktopFist.mesh.visible = false;
+      sound.playFinish();
       hudNeedsRedraw = true;
     }
 
@@ -11018,6 +11482,7 @@
     function tryTriggerFinisherSlam(origin) {
       if (
         gameState !== 'PLAYING' ||
+        lastAttackGraceActive ||
         finisherUsesLeft <= 0 ||
         finisherCooldown > 0 ||
         isBarrierBlockingActions() ||
@@ -11225,6 +11690,7 @@
         if (distSq <= hitR * hitR) {
           // Sturdiness gate on standing blocks (Phase 6-4 building tenacity + Landmark Tower)
           if (b.sleeping && !b.detached && speed < reqSpeed) {
+            sound.playFistImpactLayer(FIST_IMPACT_DEFLECT_INTENSITY);
             if (b.isTower) {
               sound.playTowerClang();
               triggerHaptics(handRef, 0.28);
@@ -11238,6 +11704,9 @@
           // Phase 4: Landmark Tower 2-hit system (1st hit cracks, 2nd hit destroys)
           if (b.isTower && b.sleeping && !b.detached) {
             const towerRes = tryDamageTowerBlock(b, handRef, false);
+            if (towerRes === 'cracked') {
+              sound.playFistImpactLayer(hitIntensity);
+            }
             if (towerRes !== 'destroy') continue;
           }
 
@@ -11273,7 +11742,8 @@
       }
 
       if (hitCount > 0) {
-        sound.playCrash(hitIntensity, false, comboCount);
+        sound.playFistImpactLayer(hitIntensity);
+        sound.playCrash(hitIntensity, false, comboCount, hitCount);
         triggerHaptics(handRef, hitIntensity);
       }
     }
@@ -11591,6 +12061,7 @@
     function fireSmgRound(sourceType, handRef, customOrigin = null, customDir = null, ignoreCooldown = false) {
       if (
         gameState !== 'PLAYING' ||
+        lastAttackGraceActive ||
         isEnergyAttackBusy() ||
         isBarrierBlockingActions() ||
         (!ignoreCooldown && smgState.cooldown > 0) ||
@@ -11647,7 +12118,7 @@
     }
 
     function startSmgBurst(sourceType, handRef, aimClientX = null, aimClientY = null) {
-      if (gameState !== 'PLAYING' || isBarrierBlockingActions() || beamGauge < SMG_GAUGE_COST) return;
+      if (gameState !== 'PLAYING' || lastAttackGraceActive || isBarrierBlockingActions() || beamGauge < SMG_GAUGE_COST) return;
       smgState.burstSourceType = sourceType;
       smgState.burstHand = handRef;
       smgState.burstClientX = aimClientX !== null ? aimClientX : window.innerWidth * 0.5;
@@ -11724,6 +12195,7 @@
       spawnCutSparks(smgHitPosTmp, horizX, horizZ);
       spawnBurst(b.pos, b.vel, 0.58);
       sound.playBeamCut();
+      sound.playDestruction(DESTRUCT_SCALE_SMALL, SMG_BLOCK_DESTRUCT_INTENSITY, comboCount, true);
 
       // Leave molten cut glow on intact lower block directly beneath
       if (b.floorIndex > 0) {
@@ -11907,7 +12379,7 @@
 
       // Process queued 3-round burst (from <0.35s charge cancellation)
       if (smgState.burstRemaining > 0) {
-        if (gameState !== 'PLAYING' || isEnergyAttackBusy() || isBarrierBlockingActions() || beamGauge < SMG_GAUGE_COST) {
+        if (gameState !== 'PLAYING' || lastAttackGraceActive || isEnergyAttackBusy() || isBarrierBlockingActions() || beamGauge < SMG_GAUGE_COST) {
           smgState.burstRemaining = 0;
         } else {
           smgState.burstTimer -= dt;
@@ -11928,6 +12400,7 @@
         }
       } else if (
         gameState === 'PLAYING' &&
+        !lastAttackGraceActive &&
         !isEnergyAttackBusy() &&
         !isBarrierBlockingActions() &&
         smgState.cooldown <= 0 &&
@@ -12360,7 +12833,7 @@
             spawnShockwave(blastHitSum, UP_AXIS, 0.03, 0.26, 0.28, 0xffe2a8);
           }
 
-          sound.playChargeBlast(false);
+          sound.playChargeBlast(false, comboCount);
           if (chargeShot.sourceType === 'vr' && chargeShot.hand) {
             pulseHandHaptics(chargeShot.hand, 0.88, 65, 45);
           }
@@ -12411,6 +12884,7 @@
             );
           }
 
+          triggerHitstop();
           sound.playChargeBlast(true);
           if (chargeShot.sourceType === 'vr' && chargeShot.hand) {
             pulseHandHaptics(chargeShot.hand, 1.0, 200, 0);
@@ -12824,7 +13298,7 @@
       }
 
       // Phase 10-A Desktop: Unified left-mouse hold matches VR trigger (100% -> hold Charge Shot; <100% -> hold rapid SMG)
-      if (gameState === 'PLAYING' && !isBarrierBlockingActions() && !isEnergyAttackBusy()) {
+      if (gameState === 'PLAYING' && !lastAttackGraceActive && !isBarrierBlockingActions() && !isEnergyAttackBusy()) {
         sound.unlock();
         if (beamGauge >= 100) {
           pointerMode = 'charge';
@@ -12903,7 +13377,7 @@
       if (dragDistance < DESKTOP_DRAG_THRESHOLD_PX && e) {
         sound.unlock();
         if (gameState === 'PLAYING') {
-          if (isBarrierBlockingActions()) return;
+          if (lastAttackGraceActive || isBarrierBlockingActions()) return;
           if (mode === 'right_punch') {
             launchDesktopSwipe(e.clientX, e.clientY);
           } else if (beamGauge < SMG_GAUGE_COST) {
@@ -12992,6 +13466,7 @@
 
       // Phase 10-A: Unified Desktop trigger key during PLAYING (E or Q: hold = rapid SMG, 100% hold = Charge Shot)
       if (gameState === 'PLAYING') {
+        if (lastAttackGraceActive) return;
         if (e.code === DESKTOP_FIRE_KEY_CODE || e.code === DESKTOP_FIRE_ALT_KEY_CODE) {
           if (!isEnergyAttackBusy() && !isBarrierBlockingActions()) {
             sound.unlock();
@@ -13136,6 +13611,7 @@
     function updateDualFistSlamDetection(nowSec) {
       if (
         gameState !== 'PLAYING' ||
+        lastAttackGraceActive ||
         finisherUsesLeft <= 0 ||
         finisherCooldown > 0 ||
         isBarrierBlockingActions() ||
@@ -13214,9 +13690,13 @@
       lastTime = nowMs;
       const nowSec = nowMs * 0.001;
 
-      // Landmark Tower collapse slow-motion (0.3s real time at timeScale = 0.25)
+      // Phase 12-2: Major-impact hitstop (0.06s at 0.05x) -> Landmark Tower slow-motion (0.30s at 0.25x)
+      // Scales simulation time (simDt) only; head/hand tracking, rendering & inputs remain at native rate.
       let timeScale = 1.0;
-      if (slowMoTimer > 0) {
+      if (hitstopTimer > 0) {
+        hitstopTimer = Math.max(0, hitstopTimer - rawDt);
+        timeScale = HITSTOP_TIME_SCALE;
+      } else if (slowMoTimer > 0) {
         slowMoTimer = Math.max(0, slowMoTimer - rawDt);
         timeScale = TOWER_SLOWMO_SCALE;
       }
@@ -13299,13 +13779,13 @@
         const barrierBlocked = isBarrierBlockingActions();
 
         // Phase 6-2: Check simultaneous dual-fist table slam before normal fist sweeps
-        const finisherFiredThisFrame = (gameState === 'PLAYING') && !barrierBlocked && updateDualFistSlamDetection(nowSec);
+        const finisherFiredThisFrame = (gameState === 'PLAYING') && !lastAttackGraceActive && !barrierBlocked && updateDualFistSlamDetection(nowSec);
 
         for (let i = 0; i < hands.length; i++) {
           const h = hands[i];
           if (!h.connected) continue;
           if (h.hasPrev) {
-            if (gameState === 'PLAYING' && !finisherFiredThisFrame && !barrierBlocked) {
+            if (gameState === 'PLAYING' && !lastAttackGraceActive && !finisherFiredThisFrame && !barrierBlocked) {
               applyFistCollisions(h.prevPos, h.currPos, h.vel, h);
             }
           } else {
@@ -13334,7 +13814,7 @@
           desktopFist.mesh.position.copy(desktopFist.currPos);
           desktopFist.mesh.rotation.y = (t - 0.5) * 1.4;
 
-          if (gameState === 'PLAYING' && !isBarrierBlockingActions()) {
+          if (gameState === 'PLAYING' && !lastAttackGraceActive && !isBarrierBlockingActions()) {
             applyFistCollisions(desktopFist.prevPos, desktopFist.currPos, desktopFist.vel, null);
           }
           if (t >= 1) {
@@ -13344,46 +13824,29 @@
         }
       }
 
-      // Game timer progression
+      // Game timer progression & Phase 12-3 Last-Attack Grace Period
       if (gameState === 'PLAYING') {
-        gameElapsed += simDt;
-        timeLeft = Math.max(0, timeLeft - simDt);
-        if (!finalPhaseActive && timeLeft < FINAL_PHASE_TIME && timeLeft > 0) {
-          triggerFinalPhase();
-        }
-        if (timeLeft <= 0) {
-          timeLeft = 0;
-          gameState = 'RESULT';
-          resultElapsed = 0;
-          slowMoTimer = 0;
-          rushState.active = false;
-          rushState.timeLeft = 0;
-          recentBreakTimes.length = 0;
-          finalPhaseActive = false;
-          isPassiveRecovering = false;
-          isReliefValveActive = false;
-          desktopFireKeyHeld = false;
-          desktopFireMouseHeld = false;
-          desktopSmgHoldActive = false;
-          resetCombo();
-          if (totalDamage > sessionBestDamage) {
-            sessionBestDamage = totalDamage;
-            isNewSessionBest = true;
-          } else {
-            isNewSessionBest = false;
+        if (!lastAttackGraceActive) {
+          gameElapsed += simDt;
+          timeLeft = Math.max(0, timeLeft - simDt);
+          if (!finalPhaseActive && timeLeft < FINAL_PHASE_TIME && timeLeft > 0) {
+            triggerFinalPhase();
           }
-          clearHudPopup();
-          resetSmg();
-          resetChargeShot();
-          clearMissiles();
-          clearTankShells();
-          cancelDroneTelegraph();
-          clearDroneOrbs();
-          resetBarrier();
-          desktopFist.active = false;
-          desktopFist.mesh.visible = false;
-          sound.playFinish();
-          hudNeedsRedraw = true;
+          if (timeLeft <= 0) {
+            timeLeft = 0;
+            if (hasActivePlayerProjectiles()) {
+              enterLastAttackGrace();
+            } else {
+              finishGameToResult();
+            }
+          }
+        } else {
+          // Wait up to +1.0s at timer 0.0 while in-flight player projectiles land & score
+          timeLeft = 0;
+          lastAttackGraceTimer += rawDt;
+          if (!hasActivePlayerProjectiles() || lastAttackGraceTimer >= LAST_ATTACK_GRACE_MAX_DURATION) {
+            finishGameToResult();
+          }
         }
       } else if (gameState === 'RESULT') {
         const prevUnlocked = resultElapsed >= RESULT_LOCKOUT;
