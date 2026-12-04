@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SARACHI（更地）｜KAIJU SWEEP VR</title>
+<meta name="description" content="怪獣になって夜のミニチュア都市を45秒で更地にする、Meta Quest向けWebXRゲーム。インストール不要・無料。">
+<style>
+  :root{
+    --bg:#070a14; --panel:#101728; --panel2:#0c1220;
+    --ink:#e8ecf4; --sub:#9fb0c9; --line:#24314d;
+    --accent:#ffb340; --accent2:#c86bff; --cta:#ffcf4d; --cta-ink:#231a00;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif;
+    line-height:1.75; -webkit-text-size-adjust:100%;
+  }
+  .wrap{max-width:760px; margin:0 auto; padding:0 20px 56px;}
+  /* 夜景バナー：ビル群と窓明かりをCSSだけで表現 */
+  .skyline{
+    height:150px; margin:0 -20px; position:relative; overflow:hidden;
+    background:linear-gradient(#05070f 0%, #0a1020 70%, #101a30 100%);
+    border-bottom:2px solid #1b2742;
+  }
+  .skyline .b{position:absolute; bottom:0; background:#0d1526;
+    background-image:radial-gradient(#ffd76a 1.1px, transparent 1.4px), radial-gradient(#cfe4ff 1px, transparent 1.3px);
+    background-size:13px 17px, 19px 23px; background-position:3px 5px, 8px 11px;}
+  .skyline .moon{position:absolute; top:18px; right:26px; width:34px; height:34px; border-radius:50%;
+    background:#f4ecd2; box-shadow:0 0 24px 6px rgba(244,236,210,.35);}
+  header{text-align:center; padding:34px 0 6px;}
+  .kicker{color:var(--accent2); letter-spacing:.35em; font-size:13px; font-weight:700;}
+  h1{font-size:52px; letter-spacing:.12em; line-height:1.15; margin:6px 0 2px;}
+  h1 .kana{font-size:22px; letter-spacing:.3em; color:var(--sub); display:block; margin-top:4px;}
+  .tagline{font-size:18px; margin-top:14px;}
+  .tagline b{color:var(--accent);}
+  .cta{display:block; margin:26px auto 8px; max-width:420px; text-align:center;
+    background:var(--cta); color:var(--cta-ink); font-weight:800; font-size:21px;
+    padding:16px 20px; border-radius:14px; text-decoration:none;
+    box-shadow:0 6px 0 #a97e12, 0 12px 24px rgba(0,0,0,.45);}
+  .cta:active{transform:translateY(3px); box-shadow:0 3px 0 #a97e12;}
+  .cta-note{text-align:center; color:var(--sub); font-size:13.5px;}
+  section{background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:20px 22px; margin-top:22px;}
+  section.alt{background:var(--panel2);}
+  h2{font-size:19px; margin-bottom:10px; color:var(--accent); letter-spacing:.06em;}
+  ul{list-style:none;}
+  li{padding:5px 0 5px 1.35em; position:relative;}
+  li::before{content:"▸"; position:absolute; left:0; color:var(--accent2);}
+  li b{color:#fff;}
+  .rank{display:flex; gap:10px; flex-wrap:wrap; margin-top:6px;}
+  .rank div{flex:1; min-width:130px; text-align:center; background:#0a0f1e; border:1px solid var(--line); border-radius:12px; padding:10px 6px;}
+  .rank .grade{font-size:26px; font-weight:800;}
+  .rank .s{color:#ffd94d;} .rank .a{color:#ffb340;} .rank .b{color:#9fd0ff;}
+  .rank .amt{color:var(--sub); font-size:13.5px;}
+  footer{margin-top:30px; text-align:center; color:var(--sub); font-size:13px;}
+  @media (max-width:520px){ h1{font-size:40px;} .tagline{font-size:16px;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="skyline" aria-hidden="true">
+    <div class="moon"></div>
+    <div class="b" style="left:2%;  width:44px; height:74px;"></div>
+    <div class="b" style="left:11%; width:30px; height:104px;"></div>
+    <div class="b" style="left:19%; width:52px; height:62px;"></div>
+    <div class="b" style="left:30%; width:34px; height:118px;"></div>
+    <div class="b" style="left:40%; width:58px; height:84px;"></div>
+    <div class="b" style="left:52%; width:30px; height:98px;"></div>
+    <div class="b" style="left:61%; width:48px; height:66px;"></div>
+    <div class="b" style="left:72%; width:32px; height:110px;"></div>
+    <div class="b" style="left:82%; width:54px; height:78px;"></div>
+    <div class="b" style="left:93%; width:34px; height:96px;"></div>
+  </div>
+
+  <header>
+    <div class="kicker">KAIJU SWEEP VR</div>
+    <h1>SARACHI<span class="kana">（ 更 地 ）</span></h1>
+    <p class="tagline">怪獣になって、夜のミニチュア都市を<b>45秒</b>で更地にするVRゲーム。<br>
+    殴って、撃って、跳ね返して、被害総額をどこまで跳ね上げられるか。</p>
+    <a class="cta" href="./index.html">▶ ゲームをはじめる</a>
+    <p class="cta-note">Meta Quest のブラウザでこのページを開いてください（インストール・登録は不要です）</p>
+  </header>
+
+  <section>
+    <h2>遊び方</h2>
+    <ul>
+      <li><b>拳で殴る・薙ぎ払う</b> ― ビルはブロック積み。根元を殴れば丸ごと倒れます</li>
+      <li><b>トリガーを押しっぱなし</b> ― 連射でチクチク削る</li>
+      <li><b>ゲージ100%で長押しチャージ → 離して「貯め撃ち」</b> ― 進路をまとめて大爆発</li>
+      <li><b>ミサイルは拳で跳ね返す</b> ― 押し出す方向と擦りで返球が曲がります。敵に直撃させればカウンター</li>
+      <li><b>両拳を近づける</b>とバリア、<b>両拳同時叩き</b>でフィニッシュの大技（1回限り）</li>
+      <li>立ち位置は固定なので<b>VR酔いしにくい</b>設計です。リセットはグリップ長押し</li>
+    </ul>
+  </section>
+
+  <section class="alt">
+    <h2>街の住人（敵）</h2>
+    <ul>
+      <li><b>報道ヘリ</b> ― 拳で叩き落とすとゲージ+25%</li>
+      <li><b>攻撃ヘリ</b> ― 頭を狙ってミサイルを撃ってきます。頭を動かして避けるか、パリィでお返しを</li>
+      <li><b>戦車</b> ― 道路を走って砲撃。破壊で+800億円</li>
+      <li><b>UFO</b> ― 一度だけ高速で横切ります。撃ち落とせば+3,000億円</li>
+      <li><b>爆撃ドローン</b> ― 大玉を落としてきます。バリアで押し返せます</li>
+      <li><b>中央のランドマークタワー</b> ― 倒すと衝撃波で周囲を一掃、+5,000億円</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>目指せ、更地ランク</h2>
+    <p>45秒は15秒×3ウェーブ。条件を満たすと「更地RUSH」（6秒間、被害2倍）に突入します。難易度はタイトル画面で3段階から選べます。</p>
+    <div class="rank">
+      <div><div class="grade s">S</div><div class="amt">55,000億円〜</div></div>
+      <div><div class="grade a">A</div><div class="amt">40,000億円〜</div></div>
+      <div><div class="grade b">B</div><div class="amt">25,000億円〜</div></div>
+    </div>
+  </section>
+
+  <section class="alt">
+    <h2>動作環境</h2>
+    <ul>
+      <li>Meta Quest 3S / Quest シリーズ（WebXR対応ブラウザ）</li>
+      <li>コントローラー操作です（ハンドトラッキングには対応していません）</li>
+      <li>インストール不要・無料・登録不要。開いてすぐ遊べます</li>
+    </ul>
+  </section>
+
+  <footer>
+    <p>個人の趣味で作ったゲームです。個人利用の範囲でお楽しみください（再配布はご遠慮ください）。<br>
+    Built with Three.js / WebXR</p>
+  </footer>
+</div>
+</body>
+</html>
